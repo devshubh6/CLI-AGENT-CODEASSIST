@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        extractNativeLibs="true": the installer unpacks the PRoot libraries to disk. They are executed as
+        programs, which only works from the unpacked library directory.
+    -->
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round">
+
+        <!--
+            Discovery marker: CodeAssist queries for this action to find the plugin app.
+            The plugin has no screen of its own (all UI lives inside the IDE), so this activity
+            has no launcher entry and closes immediately if it is ever opened.
+        -->
+        <activity
+            android:name=".PluginInfoActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.NoDisplay">
+
+            <intent-filter>
+                <action android:name="dev.ide.codeassist.action.PLUGIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <meta-data
+                android:name="dev.ide.codeassist.plugin.manifest"
+                android:resource="@raw/codeassist_plugin" />
+        </activity>
+    </application>
+
+</manifest>

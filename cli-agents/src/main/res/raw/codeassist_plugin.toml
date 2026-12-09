@@ -1,0 +1,9 @@
+[plugin]
+id = "com.shubh.cliagents"
+name = "CLI Agents"
+version = "0.1.0"
+apiVersion = 4
+description = "Run CLI coding agents (Gemini CLI, OpenCode, Freebuff) from inside the IDE."
+entryPoints = ["com.shubh.cliagents.CliAgentsPlugin"]
+uiEntryPoints = ["com.shubh.cliagents.CliAgentsUiPlugin"]
+capabilities = ["ui.toolWindow"]
