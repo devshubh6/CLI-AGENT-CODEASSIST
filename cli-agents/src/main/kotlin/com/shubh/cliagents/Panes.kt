@@ -42,8 +42,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -322,7 +320,7 @@ internal fun ModelsPane(onClose: () -> Unit, modifier: Modifier) {
  */
 @Composable
 internal fun TokensPane(onClose: () -> Unit, modifier: Modifier) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberCopier()
     var days by remember { mutableStateOf(0) }
     var text by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -339,7 +337,7 @@ internal fun TokensPane(onClose: () -> Unit, modifier: Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PaneHeader("Tokens", Ic.Chart, onClose) {
                 IconAction(Ic.Copy, "Copy", muted(), size = 36.dp, enabled = text != null) {
-                    clipboard.setText(AnnotatedString(text.orEmpty()))
+                    clipboard.copy(text.orEmpty())
                 }
                 IconAction(Ic.Refresh, "Reload", muted(), size = 36.dp, enabled = text != null) { reload++ }
             }

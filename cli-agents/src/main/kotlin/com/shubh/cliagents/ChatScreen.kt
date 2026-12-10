@@ -45,7 +45,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -105,7 +104,7 @@ private fun AgentBar(
     onToggleTokens: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberCopier()
     // The OpenCode start/restart chip is gone: the agent starts by itself, and the refresh icon in the header restarts it.
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -137,7 +136,7 @@ private fun AgentBar(
             onClick = onToggleHistory,
         )
         IconAction(Ic.Copy, "Copy whole chat", muted(), size = 36.dp, enabled = AcpChat.messages.isNotEmpty()) {
-            clipboard.setText(AnnotatedString(AcpChat.transcript()))
+            clipboard.copy(AcpChat.transcript())
         }
         IconAction(Ic.Stop, "Stop agent", ErrRed, size = 36.dp, enabled = AcpChat.active) { AcpChat.stop() }
     }
@@ -269,7 +268,7 @@ private fun UserBubble(text: String) {
 @Composable
 private fun AgentBubble(text: String) {
     val cs = MaterialTheme.colorScheme
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberCopier()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -289,7 +288,7 @@ private fun AgentBubble(text: String) {
                 modifier = Modifier.weight(1f),
             )
             IconAction(Ic.Copy, "Copy message", muted(), size = 30.dp) {
-                clipboard.setText(AnnotatedString(text))
+                clipboard.copy(text)
             }
         }
         Column(modifier = Modifier.padding(end = 8.dp)) {
@@ -389,7 +388,7 @@ private fun splitFences(text: String): List<Pair<Boolean, String>> {
 
 @Composable
 private fun CodeBlock(code: String) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberCopier()
     val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
@@ -403,7 +402,7 @@ private fun CodeBlock(code: String) {
         ) {
             Text("code", fontSize = 10.sp, color = Color(0xFF9E9E9E), modifier = Modifier.weight(1f))
             IconAction(Ic.Copy, "Copy code", Color(0xFFD4D4D4), size = 28.dp) {
-                clipboard.setText(AnnotatedString(code))
+                clipboard.copy(code)
             }
         }
         Text(

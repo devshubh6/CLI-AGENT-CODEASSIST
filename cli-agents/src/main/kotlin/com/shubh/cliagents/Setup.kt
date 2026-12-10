@@ -160,7 +160,7 @@ object Setup {
         GzipCompressorInputStream(BufferedInputStream(FileInputStream(archive), 65536)).use { gz ->
             TarArchiveInputStream(gz).use { tar ->
                 while (true) {
-                    val entry: TarArchiveEntry = tar.nextTarEntry ?: break
+                    val entry: TarArchiveEntry = tar.nextEntry ?: break
                     val name = entry.name.removePrefix("./").trimEnd('/')
                     if (name.isEmpty()) continue
                     val dest = File(root, name)

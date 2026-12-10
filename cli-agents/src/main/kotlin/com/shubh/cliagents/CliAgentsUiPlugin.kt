@@ -88,12 +88,12 @@ private fun CliAgentsPanel(ctx: UiContext) {
     }
 
     // Follow the project that is open in the IDE. The chat and the agent move with it.
-    val projectPath = ctx.projectPath?.toString()
+    val projectPath = ctx.projectPath
     LaunchedEffect(projectPath) { AcpChat.onProjectChanged(projectPath) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(2000)
-            AcpChat.onProjectChanged(ctx.projectPath?.toString())
+            AcpChat.onProjectChanged(ctx.projectPath)
         }
     }
 
@@ -170,7 +170,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
             )
             else -> ChatScreen(
                 projectPath = projectPath,
-                activeFile = ctx.activeFilePath?.toString(),
+                activeFile = ctx.activeFilePath,
                 onOpenSetup = { showSetup = true },
                 modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
             )

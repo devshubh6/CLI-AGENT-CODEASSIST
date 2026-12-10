@@ -34,7 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +59,25 @@ internal fun clock(seconds: Int): String = "%d:%02d".format(seconds / 60, second
 /** Secondary text colour that follows the IDE theme. */
 @Composable
 internal fun muted(): Color = MaterialTheme.colorScheme.onSurfaceVariant
+
+/** Copies text with the current (suspend based) clipboard API. */
+internal class Copier(
+    private val clipboard: androidx.compose.ui.platform.Clipboard,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+) {
+    fun copy(text: String) {
+        scope.launch {
+            clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("text", text)))
+        }
+    }
+}
+
+@Composable
+internal fun rememberCopier(): Copier {
+    val clipboard = LocalClipboard.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return androidx.compose.runtime.remember(clipboard, scope) { Copier(clipboard, scope) }
+}
 
 // ---- Small building blocks ---------------------------------------------------------------------------
 
@@ -196,7 +216,7 @@ internal fun ConfirmButton(
 
 @Composable
 internal fun TerminalPanel(modifier: Modifier, onClose: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberCopier()
     val scroll = rememberScrollState()
     val lines = Runner.log.toList()
 
@@ -242,7 +262,7 @@ internal fun TerminalPanel(modifier: Modifier, onClose: () -> Unit) {
                 TextAction("Cancel", Ic.Stop) { Setup.cancel() }
             }
             IconAction(Ic.Copy, "Copy log", TerminalFg) {
-                clipboard.setText(AnnotatedString(Runner.log.joinToString("\n")))
+                clipboard.copy(Runner.log.joinToString("\n"))
             }
             IconAction(Ic.Delete, "Clear log", TerminalFg) { Runner.clearLog() }
             IconAction(Ic.Close, "Close terminal", TerminalFg, onClick = onClose)
