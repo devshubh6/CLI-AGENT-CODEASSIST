@@ -24,6 +24,11 @@ object Setup {
     private const val ROOTFS_URL =
         "https://cdimage.ubuntu.com/ubuntu-base/releases/jammy/release/ubuntu-base-22.04-base-arm64.tar.gz"
 
+    /** Official Node.js Linux arm64 binary tarball (no apt). Pin an LTS build. */
+    private const val NODE_VERSION = "v26.15.0"
+    private const val NODE_URL =
+        "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz"
+
     var busy by mutableStateOf(false)
         private set
     var progress by mutableStateOf("")
@@ -104,12 +109,27 @@ object Setup {
     }
 
     private fun download(target: File) {
-        val conn = URL(ROOTFS_URL).openConnection() as HttpURLConnection
+        downloadTo(ROOTFS_URL, target) { done, total ->
+            val mb = done / 1048576
+            progress = if (total > 0) {
+                "Downloading Ubuntu: $mb / ${total / 1048576} MB"
+            } else {
+                "Downloading Ubuntu: $mb MB"
+            }
+        }
+    }
+
+    /** Host-side HTTP download with progress. Used for Ubuntu and Node.js binaries. */
+    private fun downloadTo(url: String, target: File, onProgress: (done: Long, total: Long) -> Unit) {
+        val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
-        conn.readTimeout = 30000
+        conn.readTimeout = 60000
         conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "CLI-Agents/1.0")
         try {
-            if (conn.responseCode != 200) throw IllegalStateException("Download failed: HTTP ${conn.responseCode}")
+            if (conn.responseCode !in 200..299) {
+                throw IllegalStateException("Download failed: HTTP ${conn.responseCode} for $url")
+            }
             val total = conn.contentLengthLong
             var done = 0L
             var lastShown = 0L
@@ -123,12 +143,12 @@ object Setup {
                         done += n
                         if (done - lastShown > 512 * 1024) {
                             lastShown = done
-                            val mb = done / 1048576
-                            progress = if (total > 0) "Downloading Ubuntu: $mb / ${total / 1048576} MB" else "Downloading Ubuntu: $mb MB"
+                            onProgress(done, total)
                         }
                     }
                 }
             }
+            onProgress(done, total)
         } finally {
             conn.disconnect()
         }
@@ -423,22 +443,105 @@ object Setup {
         apt-get -f install -y || true
     """.trimIndent()
 
-    fun installNode() = runScript(
-        "Node.js",
-        """
-        set -e
-        $aptPreamble
+    /**
+     * Install Node.js by downloading the official arm64 binary tarball on the host (Java),
+     * then unpacking it into the Ubuntu rootfs at /usr/local. No apt, no PRoot, no terminal script.
+     * Much faster than the old nodesource + apt path (often under a minute on a normal connection).
+     */
+    fun installNode() {
+        if (busy) return
+        val data = PluginEnv.dataDir
+        val root = PluginEnv.rootfsDir
+        if (data == null || root == null) {
+            progress = PluginEnv.problem ?: "The plugin could not find its folders in this CodeAssist."
+            return
+        }
+        if (!rootfsReady) {
+            progress = "Install Ubuntu first."
+            return
+        }
+        busy = true
+        progress = "Downloading Node.js $NODE_VERSION ..."
+        Runner.append("[setup] Downloading Node.js $NODE_VERSION (official binary, no apt) ...")
+        val t = Thread({
+            try {
+                val archive = File(data, "node-linux-arm64.tar.gz")
+                downloadTo(NODE_URL, archive) { done, total ->
+                    val mb = done / 1048576
+                    progress = if (total > 0) {
+                        "Downloading Node.js: $mb / ${total / 1048576} MB"
+                    } else {
+                        "Downloading Node.js: $mb MB"
+                    }
+                }
+                progress = "Extracting Node.js ..."
+                Runner.append("[setup] Extracting Node.js ...")
+                val staging = File(data, "node-extract")
+                if (staging.exists()) staging.deleteRecursively()
+                staging.mkdirs()
+                extract(archive, staging)
 
-        apt-get update
-        apt-get install -y --no-install-recommends curl ca-certificates gnupg git
+                val top = staging.listFiles()?.firstOrNull { it.isDirectory }
+                    ?: throw IllegalStateException("Node archive had no top folder")
+                val dest = File(root, "usr/local")
+                dest.mkdirs()
+                for (name in listOf("bin", "lib", "share", "include")) {
+                    val src = File(top, name)
+                    if (src.exists()) copyTree(src, File(dest, name))
+                }
+                // Make sure node/npm/npx are executable inside the rootfs.
+                val binDir = File(dest, "bin")
+                binDir.listFiles()?.forEach { f ->
+                    if (f.isFile || Files.isSymbolicLink(f.toPath())) {
+                        try {
+                            Os.chmod(f.canonicalFile.absolutePath, 493) // 0755
+                        } catch (_: Exception) {
+                            f.setExecutable(true, false)
+                        }
+                    }
+                }
+                // Drop the archive and staging to free space.
+                archive.delete()
+                staging.deleteRecursively()
 
-        curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-        apt-get install -y nodejs
+                if (!hasBinary(root, "node")) {
+                    throw IllegalStateException("node binary missing after install")
+                }
+                Runner.append("[setup] Node.js $NODE_VERSION installed into /usr/local.")
+                progress = "Node.js installed."
+            } catch (e: Exception) {
+                Runner.append("[setup] Node.js failed: ${e.message ?: e.javaClass.simpleName}")
+                progress = "Failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                busy = false
+                refresh()
+            }
+        }, "cli-agents-node")
+        t.isDaemon = true
+        t.start()
+    }
 
-        node -v
-        npm -v
-        """.trimIndent(),
-    )
+    /** Copy a file or directory tree. Preserves symlinks. Overwrites existing files. */
+    private fun copyTree(src: File, dest: File) {
+        if (Files.isSymbolicLink(src.toPath())) {
+            dest.parentFile?.mkdirs()
+            if (dest.exists() || Files.isSymbolicLink(dest.toPath())) dest.delete()
+            val target = Files.readSymbolicLink(src.toPath())
+            Files.createSymbolicLink(dest.toPath(), target)
+            return
+        }
+        if (src.isDirectory) {
+            dest.mkdirs()
+            src.listFiles()?.forEach { child ->
+                copyTree(child, File(dest, child.name))
+            }
+        } else {
+            dest.parentFile?.mkdirs()
+            src.inputStream().use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+        }
+    }
 
     /** Gemini CLI is no longer part of the plugin. This removes an old install to free its space. */
     fun uninstallGemini() = runScript(
@@ -458,6 +561,20 @@ object Setup {
         """
         set -e
         $aptPreamble
+
+        # The official Node.js binary needs libatomic.so.1 (Ubuntu package libatomic1). Ubuntu base does not
+        # have it, and the Node.js step copies files only, so install it here before Node is used.
+        if ! node -v >/dev/null 2>&1; then
+          echo "Node.js cannot start yet. Installing libatomic1 ..."
+          apt-get update
+          apt-get install -y --no-install-recommends libatomic1
+        fi
+        if ! node -v; then
+          echo "Node.js still does not start. Missing libraries:"
+          ldd /usr/local/bin/node 2>&1 | grep "not found" || true
+          exit 1
+        fi
+
         npm install -g opencode-ai
         opencode --version
         """.trimIndent(),

@@ -80,13 +80,14 @@ internal fun SetupScreen(modifier: Modifier, onOpenTerminal: () -> Unit) {
             StepRow(
                 number = 2,
                 title = "Node.js",
-                subtitle = "Needed by Gemini and OpenCode",
+                subtitle = "Official binary download (fast, no apt)",
                 done = Setup.nodeReady,
                 actionLabel = if (Setup.nodeReady) "Reinstall" else "Install",
                 actionIcon = if (Setup.nodeReady) Ic.Refresh else Ic.Download,
                 enabled = !Setup.busy && Setup.rootfsReady,
                 showAction = true,
             ) {
+                // Host-side download — terminal not required, but open it so progress is visible if user wants.
                 onOpenTerminal()
                 Setup.installNode()
             }

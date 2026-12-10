@@ -33,9 +33,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The Chat tab: pick the agent, read the conversation, answer permission prompts, type a message. */
 @Composable
@@ -152,6 +156,8 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
 
     // Follow the newest text, unless the user scrolled up to read something.
     var stick by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val showJump by remember { derivedStateOf { listState.canScrollForward && !stick } }
     LaunchedEffect(listState.isScrollInProgress) {
         if (!listState.isScrollInProgress) stick = !listState.canScrollForward
     }
@@ -179,6 +185,25 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
                 ) {
                     itemsIndexed(snapshot, key = { index, _ -> index }) { _, m -> MessageItem(m) }
                     item(key = "end") { Spacer(Modifier.height(1.dp)) }
+                }
+            }
+            // Jump-to-bottom button: only while the user has scrolled away from the newest text.
+            if (showJump) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(cs.primaryContainer)
+                        .border(1.dp, cs.outlineVariant, CircleShape)
+                        .clickable {
+                            stick = true
+                            scope.launch { listState.animateScrollToItem(snapshot.size) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Ico(Ic.ArrowDown, cs.onPrimaryContainer, 22.dp)
                 }
             }
         }
@@ -583,6 +608,7 @@ private fun InputBar(onPick: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     var seconds by remember { mutableStateOf(0) }
     LaunchedEffect(AcpChat.busy) {
@@ -631,11 +657,12 @@ private fun InputBar(onPick: (String) -> Unit) {
             ) {
                 MenuChip("Photo", Ic.Image) {
                     menu = false
-                    onPick("photos")
+                    // Android's own gallery first; the plugin's own browser only if that cannot open.
+                    if (!SystemPicker.pick(context, "image/*")) onPick("photos")
                 }
                 MenuChip("File", Ic.File) {
                     menu = false
-                    onPick("files")
+                    if (!SystemPicker.pick(context, "*/*")) onPick("files")
                 }
                 MenuChip("Model", Ic.Sparkle) {
                     menu = false
