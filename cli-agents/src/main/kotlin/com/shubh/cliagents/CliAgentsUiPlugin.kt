@@ -92,6 +92,8 @@ private fun CliAgentsPanel(ctx: UiContext) {
     LaunchedEffect(projectPath) { AcpChat.onProjectChanged(projectPath) }
     LaunchedEffect(Unit) {
         while (true) {
+            // Keeps the build bridge connected to the IDE and aware of the open project.
+            IdeBridge.attach(ctx)
             delay(2000)
             AcpChat.onProjectChanged(ctx.projectPath)
         }
@@ -293,6 +295,9 @@ private fun TabPill(label: String, icon: ImageVector, selected: Boolean, modifie
 private fun SettingsPanel(modifier: Modifier, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
+    var probeText by remember { mutableStateOf("") }
+    val probeCopier = rememberCopier()
+    val probeContext = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
@@ -327,6 +332,26 @@ private fun SettingsPanel(modifier: Modifier, onClose: () -> Unit) {
                         AgentConfig.setAskBeforeActing(it)
                     },
                 )
+            }
+        }
+
+        SoftCard {
+            Text("Developer: read CodeAssist API", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(
+                "Lists the real build and diagnostics classes of this CodeAssist, so the plugin can be connected to them. " +
+                    "Tap, then Copy and send the text to Claude.",
+                color = muted(),
+                fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextAction("Read", Ic.Code) {
+                    probeText = "Reading ..."
+                    Thread({ probeText = ApiProbe2.run(probeContext) }, "cli-agents-probe").apply { isDaemon = true }.start()
+                }
+                if (probeText.isNotEmpty()) TextAction("Copy", Ic.Copy) { probeCopier.copy(probeText) }
+            }
+            if (probeText.isNotEmpty()) {
+                Text(probeText, fontSize = 10.sp, color = muted(), maxLines = 12, overflow = TextOverflow.Ellipsis)
             }
         }
 

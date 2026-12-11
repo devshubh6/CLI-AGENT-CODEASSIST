@@ -12,6 +12,7 @@ import java.io.File
 class CliAgentsPlugin : Plugin {
     override fun register(reg: PluginRegistration) {
         val log = reg.logger("cli-agents")
+        IdeBridge.registration = reg
 
         try {
             PluginEnv.dataDir = File(reg.privateDataDir.toString())

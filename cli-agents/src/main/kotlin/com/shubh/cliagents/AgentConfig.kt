@@ -64,6 +64,29 @@ object AgentConfig {
         }
     }
 
+    /**
+     * Earlier versions let you paste a CodeAssist "Connect an AI app" link, which was written into OpenCode's config as
+     * `mcp.codeassist`. That feature is gone: this removes the saved link and that config entry, so the secret does not
+     * stay on the phone. Does nothing when there is nothing to remove.
+     */
+    fun removeOldMcpLink() {
+        try {
+            if (PluginEnv.getSetting("codeassist_link").isNotEmpty()) PluginEnv.putSetting("codeassist_link", "")
+        } catch (_: Exception) {
+        }
+        val file = configFile() ?: return
+        try {
+            val cfg = readConfig(file)
+            val mcp = cfg.optJSONObject("mcp") ?: return
+            if (!mcp.has("codeassist")) return
+            mcp.remove("codeassist")
+            if (mcp.length() == 0) cfg.remove("mcp") else cfg.put("mcp", mcp)
+            file.writeText(cfg.toString(2), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Runner.append("[config] Could not remove the old tool link: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
     private fun configFile(): File? {
         val root = PluginEnv.rootfsDir ?: return null
         return File(root, "root/.config/opencode/opencode.json")

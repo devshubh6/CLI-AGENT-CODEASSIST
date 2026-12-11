@@ -127,7 +127,6 @@ object AcpChat {
                 messages.addAll(saved.messages)
                 pendingContext = History.contextFor(saved.messages)
                 chatSessionId = if (saved.agent == name) saved.sessionId else null
-                messages.add(ChatMessage("system", "Earlier chat restored (${saved.messages.size} messages)."))
             } else {
                 chatId = savedId ?: History.newId()
                 pendingContext = null
@@ -135,18 +134,12 @@ object AcpChat {
             }
             chatAgent = name
             History.setCurrent(path, chatId)
-            messages.add(ChatMessage("system", "Starting $name in $sessionCwd"))
-            messages.add(
-                ChatMessage(
-                    "system",
-                    "Agent rules loaded: it cannot build or install tools here. You build in CodeAssist; it reads /workspace and /logs/logcat.txt.",
-                ),
-            )
             guidePending = true
         }
 
         if (command.startsWith("opencode")) {
             AgentConfig.applyOpenCode()
+            AgentConfig.removeOldMcpLink()
             Guide.writeGlobal()
         }
 
@@ -318,9 +311,6 @@ object AcpChat {
         if (newPath == projectPath) return
         if (handle != null && agentCommand.isNotEmpty()) {
             start(agentName, agentCommand, newPath, keepHistory = true)
-            synchronized(lock) {
-                messages.add(ChatMessage("system", "You opened another project. The agent was restarted there."))
-            }
         } else {
             persist()
             val savedId = History.currentId(newPath)
