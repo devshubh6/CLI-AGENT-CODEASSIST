@@ -1,7 +1,6 @@
 package com.shubh.cliagents
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,24 +125,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Header(
-            projectPath = projectPath,
-            terminalOpen = showTerminal,
-            setupOpen = setupOpen,
             settingsOpen = showSettings,
-            onToggleTerminal = {
-                showTerminal = !showTerminal
-                if (showTerminal) {
-                    showSettings = false
-                }
-            },
-            onToggleSetup = {
-                if (forceSetup) return@Header
-                showSetup = !showSetup
-                if (showSetup) {
-                    showSettings = false
-                    showTerminal = false
-                }
-            },
             onToggleSettings = {
                 showSettings = !showSettings
                 if (showSettings) {
@@ -165,11 +148,29 @@ private fun CliAgentsPanel(ctx: UiContext) {
             showSettings -> SettingsPanel(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 onClose = { showSettings = false },
+                onOpenTerminal = {
+                    showSettings = false
+                    showTerminal = true
+                },
+                onOpenSetup = {
+                    showSettings = false
+                    showSetup = true
+                },
+                onRestart = {
+                    showSettings = false
+                    AcpChat.start("OpenCode", "opencode acp", projectPath)
+                },
             )
-            setupOpen -> SetupScreen(
+            setupOpen -> Column(
                 modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
-                onOpenTerminal = { showTerminal = true },
-            )
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!forceSetup) TextAction("Back to chat", Ic.Close) { showSetup = false }
+                SetupScreen(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    onOpenTerminal = { showTerminal = true },
+                )
+            }
             else -> ChatScreen(
                 projectPath = projectPath,
                 activeFile = ctx.activeFilePath,
@@ -189,12 +190,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
 
 @Composable
 private fun Header(
-    projectPath: String?,
-    terminalOpen: Boolean,
-    setupOpen: Boolean,
     settingsOpen: Boolean,
-    onToggleTerminal: () -> Unit,
-    onToggleSetup: () -> Unit,
     onToggleSettings: () -> Unit,
     onStartOpenCode: () -> Unit,
 ) {
@@ -207,19 +203,24 @@ private fun Header(
         AcpChat.active -> WarnOrange
         else -> muted()
     }
+    val statusText = when {
+        AcpChat.busy -> "Working"
+        state.startsWith("Ready") -> "Ready"
+        else -> state
+    }
     val agentRunning = AcpChat.active && AcpChat.agentName == "OpenCode"
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(imageVector = Ic.Logo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(34.dp))
+        Icon(imageVector = Ic.Logo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(32.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text("CLI Agents", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dot))
                 Text(
-                    text = if (AcpChat.busy) "${AcpChat.agentName} is working" else state,
+                    text = statusText,
                     fontSize = 12.sp,
                     color = muted(),
                     maxLines = 1,
@@ -228,102 +229,60 @@ private fun Header(
             }
         }
         IconAction(
-            icon = Ic.Terminal,
-            description = if (terminalOpen) "Hide terminal" else "Show terminal",
-            tint = if (terminalOpen) cs.primary else muted(),
-            size = 36.dp,
-            onClick = onToggleTerminal,
-        )
-        IconAction(
-            icon = Ic.Build,
-            description = if (setupOpen) "Hide setup" else "Setup",
-            tint = if (setupOpen) cs.primary else muted(),
-            size = 36.dp,
-            onClick = onToggleSetup,
-        )
-        IconAction(
             icon = if (agentRunning) Ic.Refresh else Ic.Play,
-            description = if (agentRunning) "Restart OpenCode" else "Start OpenCode",
+            description = if (agentRunning) "Restart agent" else "Start agent",
             tint = when {
                 !Setup.opencodeReady -> muted()
                 agentRunning -> cs.primary
                 else -> OkGreen
             },
-            size = 36.dp,
+            size = 38.dp,
             enabled = Setup.opencodeReady && !AcpChat.busy,
             onClick = onStartOpenCode,
         )
         IconAction(
             icon = Ic.Settings,
-            description = if (settingsOpen) "Hide settings" else "Settings",
+            description = if (settingsOpen) "Close settings" else "Settings",
             tint = if (settingsOpen) cs.primary else muted(),
-            size = 36.dp,
+            size = 38.dp,
             onClick = onToggleSettings,
         )
     }
 }
 
+/** Settings: everything that is not needed every minute lives here. */
 @Composable
-private fun TabPill(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val bg = if (selected) cs.primaryContainer else Color.Transparent
-    val fg = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, if (selected) cs.primary else cs.outlineVariant, shape)
-            .clickable { onClick() }
-            .padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Ico(icon, fg, 18.dp)
-        Text(
-            text = label,
-            color = fg,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
-    }
-}
-
-/** Settings panel opened from the gear icon next to the terminal. */
-@Composable
-private fun SettingsPanel(modifier: Modifier, onClose: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
+private fun SettingsPanel(
+    modifier: Modifier,
+    onClose: () -> Unit,
+    onOpenTerminal: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onRestart: () -> Unit,
+) {
+    val copier = rememberCopier()
+    val agentRunning = AcpChat.active
     var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
-    var probeText by remember { mutableStateOf("") }
-    val probeCopier = rememberCopier()
-    val probeContext = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Ico(Ic.Settings, cs.primary, 20.dp)
-            Text("Settings", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            IconAction(Ic.Close, "Close settings", muted(), size = 36.dp, onClick = onClose)
+            Text("Settings", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            IconAction(Ic.Close, "Close settings", muted(), size = 38.dp, onClick = onClose)
         }
 
+        SettingsHeading("Agent")
         SoftCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Ico(Ic.Lock, cs.primary, 20.dp)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingIcon(Ic.Lock)
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Ask before acting", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(
-                        "On: agent asks before editing files, running commands (build, shell) or downloading. " +
-                            "Off: agent can edit, build and download freely. Applies next time you start the agent.",
-                        color = muted(),
-                        fontSize = 12.sp,
-                    )
+                    Text("Asks before editing files or running commands.", color = muted(), fontSize = 12.sp)
                 }
                 Switch(
                     checked = ask,
@@ -334,57 +293,95 @@ private fun SettingsPanel(modifier: Modifier, onClose: () -> Unit) {
                 )
             }
         }
-
         SoftCard {
-            Text("Developer: read CodeAssist API", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(
-                "Lists the real build and diagnostics classes of this CodeAssist, so the plugin can be connected to them. " +
-                    "Tap, then Copy and send the text to Claude.",
-                color = muted(),
-                fontSize = 12.sp,
+            SettingRow(
+                icon = Ic.Refresh,
+                title = "Restart agent",
+                subtitle = null,
+                enabled = Setup.opencodeReady && !AcpChat.busy,
+                onClick = onRestart,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextAction("Read", Ic.Code) {
-                    probeText = "Reading ..."
-                    Thread({ probeText = ApiProbe2.run(probeContext) }, "cli-agents-probe").apply { isDaemon = true }.start()
-                }
-                if (probeText.isNotEmpty()) TextAction("Copy", Ic.Copy) { probeCopier.copy(probeText) }
-            }
-            if (probeText.isNotEmpty()) {
-                Text(probeText, fontSize = 10.sp, color = muted(), maxLines = 12, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        SoftCard {
-            Text("Agent powers", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(
-                "When Ask is off, the agent can:\n" +
-                    "• Edit and create files in the open project\n" +
-                    "• Run build / shell commands\n" +
-                    "• Download from the internet and add to the project",
-                color = muted(),
-                fontSize = 12.sp,
+            SettingRow(
+                icon = Ic.Stop,
+                title = "Stop agent",
+                subtitle = null,
+                enabled = agentRunning,
+                onClick = { AcpChat.stop() },
             )
         }
 
+        SettingsHeading("Chat")
         SoftCard {
-            Text("Status", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text("Ubuntu: ${if (Setup.rootfsReady) "ready" else "not installed"}", fontSize = 12.sp, color = muted())
-            Text("Node.js: ${if (Setup.nodeReady) "ready" else "not installed"}", fontSize = 12.sp, color = muted())
-            Text("OpenCode: ${if (Setup.opencodeReady) "ready" else "not installed"}", fontSize = 12.sp, color = muted())
+            SettingRow(
+                icon = Ic.Copy,
+                title = "Copy whole chat",
+                subtitle = null,
+                enabled = AcpChat.messages.isNotEmpty(),
+                onClick = { copier.copy(AcpChat.transcript()) },
+            )
+        }
+
+        SettingsHeading("Tools")
+        SoftCard {
+            SettingRow(icon = Ic.Terminal, title = "Terminal log", subtitle = null, enabled = true, onClick = onOpenTerminal)
+            SettingRow(
+                icon = Ic.Build,
+                title = "Setup",
+                subtitle = if (Setup.opencodeReady) "Everything is installed" else "OpenCode is not installed yet",
+                enabled = true,
+                onClick = onOpenSetup,
+            )
+        }
+
+        SettingsHeading("Project")
+        SoftCard {
             Text(
-                "Project: ${AcpChat.project ?: "none open"}",
+                AcpChat.project ?: "No project open",
                 fontSize = 12.sp,
                 color = muted(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
 
-        Text(
-            "First install always opens Setup. After OpenCode is ready, Chat opens automatically.",
-            color = muted(),
-            fontSize = 11.sp,
-        )
+@Composable
+private fun SettingsHeading(text: String) {
+    Text(
+        text = text.uppercase(),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+    )
+}
+
+@Composable
+private fun SettingIcon(icon: ImageVector) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.size(36.dp).clip(CircleShape).background(cs.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) { Ico(icon, cs.onPrimaryContainer, 20.dp) }
+}
+
+@Composable
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String?, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            if (subtitle != null) Text(subtitle, color = muted(), fontSize = 12.sp)
+        }
     }
 }

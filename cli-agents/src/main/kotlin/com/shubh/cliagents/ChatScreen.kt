@@ -104,8 +104,6 @@ private fun AgentBar(
     onToggleTokens: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val clipboard = rememberCopier()
-    // The OpenCode start/restart chip is gone: the agent starts by itself, and the refresh icon in the header restarts it.
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -135,10 +133,6 @@ private fun AgentBar(
             size = 36.dp,
             onClick = onToggleHistory,
         )
-        IconAction(Ic.Copy, "Copy whole chat", muted(), size = 36.dp, enabled = AcpChat.messages.isNotEmpty()) {
-            clipboard.copy(AcpChat.transcript())
-        }
-        IconAction(Ic.Stop, "Stop agent", ErrRed, size = 36.dp, enabled = AcpChat.active) { AcpChat.stop() }
     }
 }
 
@@ -219,16 +213,10 @@ private fun EmptyState(onOpenSetup: () -> Unit, modifier: Modifier) {
     ) {
         Icon(imageVector = Ic.Logo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(12.dp))
-        Text("Chat with a CLI agent", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Spacer(Modifier.height(4.dp))
         Text(
-            text = if (noAgent) {
-                "OpenCode is not installed yet. Install it in Setup."
-            } else {
-                "OpenCode starts by itself when the panel opens. If it does not, tap the refresh icon at the top."
-            },
-            color = muted(),
-            fontSize = 13.sp,
+            if (noAgent) "OpenCode is not installed" else "What should we work on?",
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
             textAlign = TextAlign.Center,
         )
         if (noAgent) {

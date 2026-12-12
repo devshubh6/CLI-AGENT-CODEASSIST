@@ -440,22 +440,21 @@ object AcpChat {
                 if (r.has("error")) {
                     Runner.append("[agent] Could not resume the session: ${errorText(r)}")
                     chatSessionId = null
-                    newSession(resumeFailed = true)
+                    newSession()
                 } else {
                     sessionId = resumeId
                     pendingContext = null
                     ready = true
                     agentState = "Ready: $agentName"
-                    addMessage("system", "Continuing the agent's earlier session, so it remembers this chat.")
                     persist()
                 }
             }
         } else {
-            newSession(resumeFailed = false)
+            newSession()
         }
     }
 
-    private fun newSession(resumeFailed: Boolean) {
+    private fun newSession() {
         val params = JSONObject().put("cwd", sessionCwd).put("mcpServers", JSONArray())
         request("session/new", params) { r ->
             if (r.has("error")) {
@@ -466,12 +465,6 @@ object AcpChat {
                 chatSessionId = id
                 ready = true
                 agentState = "Ready: $agentName"
-                val note = when {
-                    resumeFailed -> "The agent could not continue its old session. It gets a short summary of this chat instead."
-                    pendingContext != null -> "New agent session. It gets a short summary of this chat with your next message."
-                    else -> "Session ready in $sessionCwd. Say something."
-                }
-                addMessage("system", note)
                 persist()
             }
         }
