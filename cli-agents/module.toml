@@ -53,9 +53,11 @@ compileSdk = 36
 minSdk = 26
 targetSdk = 34
 manifest = "src/main/AndroidManifest.xml"
-versionCode = 9
-versionName = "0.4.0"
+versionCode = 10
+versionName = "0.5.0"
 isApplication = true
 manifestPlaceholders = []
 buildConfigFields = []
+buildTypes = [{ name = "debug", debuggable = true, minifyEnabled = false, shrinkResources = false }, { name = "release", debuggable = false, minifyEnabled = false, shrinkResources = false, proguardFiles = ["proguard-android-optimize.txt", "proguard-rules.pro"] }]
+coreLibraryDesugaringEnabled = false
 nonTransitiveRClass = false

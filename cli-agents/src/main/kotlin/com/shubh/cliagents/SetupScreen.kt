@@ -9,17 +9,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,7 +24,6 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SetupScreen(modifier: Modifier, onOpenTerminal: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
@@ -161,33 +153,6 @@ internal fun SetupScreen(modifier: Modifier, onOpenTerminal: () -> Unit) {
             }
         }
 
-        // Safety
-        SoftCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Ico(Ic.Lock, cs.primary, 20.dp)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Ask before acting", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(
-                        "OpenCode asks before it edits files or runs commands. You answer with Allow or Deny in the chat. Applies the next time you start OpenCode.",
-                        color = muted(),
-                        fontSize = 12.sp,
-                    )
-                }
-                Switch(
-                    checked = ask,
-                    onCheckedChange = {
-                        ask = it
-                        AgentConfig.setAskBeforeActing(it)
-                    },
-                )
-            }
-        }
-
-        Text(
-            "When an install starts, the terminal opens by itself and shows the live log.",
-            color = muted(),
-            fontSize = 11.sp,
-        )
         Spacer(Modifier.height(4.dp))
     }
 }

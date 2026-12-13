@@ -17,9 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +41,9 @@ import dev.ide.plugin.ui.ToolWindowAnchor
 import dev.ide.plugin.ui.UiContext
 import dev.ide.plugin.ui.UiPlugin
 import dev.ide.plugin.ui.UiRegistration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * UI facet. Contributes the "CLI Agents" tool window on the right side of the IDE.
@@ -64,6 +68,20 @@ class CliAgentsUiPlugin : UiPlugin {
 
 @Composable
 private fun CliAgentsPanel(ctx: UiContext) {
+    // The plugin follows the language of CodeAssist: its own setting first, the phone's language when that says "system".
+    val appLanguage = LocalConfiguration.current.locales[0].language
+    val appContext = LocalContext.current
+    LaunchedEffect(Unit) { I18n.load() }
+    SideEffect { I18n.system = appLanguage }
+    LaunchedEffect(appContext) {
+        while (true) {
+            I18n.appPref = withContext(Dispatchers.IO) { I18n.readAppPref(appContext) }
+            delay(3000)
+        }
+    }
+    // A language that is not built in is translated once with OpenCode (or loaded from the saved copy).
+    LaunchedEffect(I18n.lang, Setup.opencodeReady) { I18n.refreshLearned() }
+
     // Main view is always Chat once ready. Setup / Settings / Terminal are overlays from the header.
     var showSetup by remember { mutableStateOf(false) }
     var showTerminal by remember { mutableStateOf(false) }
@@ -262,6 +280,7 @@ private fun SettingsPanel(
     val copier = rememberCopier()
     val agentRunning = AcpChat.active
     var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
+    var showLangs by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
@@ -333,6 +352,40 @@ private fun SettingsPanel(
             )
         }
 
+        SettingsHeading("Language")
+        SoftCard {
+            SettingRow(
+                icon = Ic.Info,
+                title = "Language",
+                subtitle = I18n.choiceLabel(),
+                enabled = true,
+                onClick = { showLangs = !showLangs },
+            )
+            if (showLangs) {
+                Languages.options.forEach { o ->
+                    val selected = I18n.choice == o.code
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { I18n.pick(o.code) }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                            if (selected) Ico(Ic.Check, MaterialTheme.colorScheme.primary, 20.dp)
+                        }
+                        Text(
+                            I18n.optionLabel(o),
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsHeading("Project")
         SoftCard {
             Text(
@@ -349,7 +402,7 @@ private fun SettingsPanel(
 @Composable
 private fun SettingsHeading(text: String) {
     Text(
-        text = text.uppercase(),
+        text = tr(text).uppercase(),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,

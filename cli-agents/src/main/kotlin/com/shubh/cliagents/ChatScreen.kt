@@ -30,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -248,7 +247,7 @@ private fun UserBubble(text: String) {
                 .background(cs.primaryContainer)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            Text(text, color = cs.onPrimaryContainer, fontSize = 14.sp, lineHeight = 20.sp)
+            androidx.compose.material3.Text(text, color = cs.onPrimaryContainer, fontSize = 14.sp, lineHeight = 20.sp)
         }
     }
 }
