@@ -120,13 +120,13 @@ internal fun ActionButton(
         Spacer(Modifier.width(6.dp))
         Text(label, maxLines = 1, fontSize = 13.sp)
     }
-    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    val padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
     if (primary) {
         Button(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(24.dp),
             contentPadding = padding,
             content = content,
         )
@@ -135,7 +135,9 @@ internal fun ActionButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(24.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             contentPadding = padding,
             content = content,
         )
@@ -166,14 +168,14 @@ internal fun SoftCard(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, borderColor, shape)
-            .padding(12.dp),
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )

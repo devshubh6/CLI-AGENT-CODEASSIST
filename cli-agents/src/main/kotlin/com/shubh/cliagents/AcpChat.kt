@@ -49,6 +49,35 @@ object AcpChat {
     var agentName by mutableStateOf("")
         private set
 
+    /**
+     * What the agent may do: "build" (edit files, run commands) or "plan" (only read and plan; OpenCode's own "plan" agent).
+     * The choice survives an agent restart.
+     */
+    var mode by mutableStateOf("build")
+        private set
+    private var wantedMode = "build"
+
+    /** One entry of a list the agent offers (a model, a thinking level): the [value] to send and the [name] to show. */
+    class Choice(val value: String, val name: String)
+
+    /** Models the agent offers ("provider/model"), the one in use, and what it is called. Empty until a session is open. */
+    var modelChoices by mutableStateOf<List<Choice>>(emptyList())
+        private set
+    var currentModel by mutableStateOf("")
+        private set
+
+    /** Thinking levels (low, medium, high ...) of the model in use. Empty for a model that has none. */
+    var effortChoices by mutableStateOf<List<Choice>>(emptyList())
+        private set
+    var currentEffort by mutableStateOf("")
+        private set
+
+    /** True when the agent lists its settings as ACP "config options" (current OpenCode); else the older model list. */
+    private var viaConfigOptions = false
+
+    /** The thinking level the user picked; it is set again in every new session and after a model change. */
+    private var wantedEffort: String = ""
+
     /** Id of the chat that is open. Empty until a project is shown. */
     var chatId by mutableStateOf("")
         private set
@@ -114,6 +143,8 @@ object AcpChat {
             busy = false
             permission = null
             agentName = name
+            mode = wantedMode
+            if (wantedEffort.isEmpty()) wantedEffort = PluginEnv.getSetting("effort")
             agentCommand = command
             projectPath = path
             sessionCwd = if (path != null) "/workspace" else "/root"
@@ -446,6 +477,9 @@ object AcpChat {
                     pendingContext = null
                     ready = true
                     agentState = "Ready: $agentName"
+                    readModes(r.optJSONObject("result"))
+                    readConfig(r.optJSONObject("result"))
+                    ensureEffort()
                     persist()
                 }
             }
@@ -465,7 +499,185 @@ object AcpChat {
                 chatSessionId = id
                 ready = true
                 agentState = "Ready: $agentName"
+                readModes(r.optJSONObject("result"))
+                readConfig(r.optJSONObject("result"))
+                ensureEffort()
                 persist()
+            }
+        }
+    }
+
+    /**
+     * Reads the modes the agent reports for a session ([currentModeId] and [availableModes]) and puts the session in the
+     * mode the user chose earlier (the choice survives a restart).
+     */
+    private fun readModes(result: JSONObject?) {
+        val modes = result?.optJSONObject("modes") ?: return
+        val current = modes.optString("currentModeId")
+        if (current.isNotEmpty()) mode = current
+        val ids = ArrayList<String>()
+        val arr = modes.optJSONArray("availableModes")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val id = arr.optJSONObject(i)?.optString("id").orEmpty()
+                if (id.isNotEmpty()) ids.add(id)
+            }
+        }
+        if (ids.isEmpty()) return
+        if (wantedMode != mode && wantedMode in ids) {
+            sendMode(wantedMode)
+        } else if (wantedMode !in ids) {
+            wantedMode = mode
+        }
+    }
+
+    /** Switches between "plan" (only read and plan) and "build" (edit files, run commands). Not while a reply is running. */
+    fun switchMode(id: String) {
+        if (!ready || busy || id == mode) return
+        wantedMode = id
+        sendMode(id)
+    }
+
+    private fun sendMode(id: String) {
+        val sid = sessionId ?: return
+        val before = mode
+        mode = id
+        val params = JSONObject().put("sessionId", sid).put("modeId", id)
+        request("session/set_mode", params) { resp ->
+            if (resp.has("error")) {
+                mode = before
+                wantedMode = before
+                addMessage("system", "Could not switch to ${id.replaceFirstChar { it.uppercase() }} mode: ${errorText(resp)}")
+            }
+        }
+    }
+
+    // ---- Model and thinking level ---------------------------------------------------------------------------
+
+    /**
+     * Reads the model and thinking-level lists the agent reports for a session. Current OpenCode sends ACP "config
+     * options" (`model`, `effort`, `mode`); older ones send `models` (a list plus the current id) and no levels.
+     */
+    private fun readConfig(result: JSONObject?) {
+        if (result == null) return
+        val options = result.optJSONArray("configOptions")
+        if (options != null) {
+            viaConfigOptions = true
+            applyConfigOptions(options)
+        } else {
+            val models = result.optJSONObject("models")
+            if (models != null) {
+                viaConfigOptions = false
+                val list = ArrayList<Choice>()
+                val arr = models.optJSONArray("availableModels")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val id = m.optString("modelId")
+                        if (id.isNotEmpty()) list.add(Choice(id, m.optString("name").ifEmpty { id }))
+                    }
+                }
+                modelChoices = list
+                currentModel = models.optString("currentModelId")
+                effortChoices = emptyList()
+                currentEffort = ""
+            }
+        }
+        Runner.append(
+            "[acp] model: ${currentModel.ifEmpty { "(none reported)" }} (${modelChoices.size} to choose from), " +
+                "thinking: ${currentEffort.ifEmpty { "(none)" }} (${effortChoices.size} levels)",
+        )
+    }
+
+    private fun applyConfigOptions(options: JSONArray) {
+        var model: JSONObject? = null
+        var effort: JSONObject? = null
+        for (i in 0 until options.length()) {
+            val o = options.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            val category = o.optString("category")
+            if (model == null && (id == "model" || category == "model")) model = o
+            if (effort == null && (id == "effort" || category == "thought_level")) effort = o
+        }
+        modelChoices = choicesOf(model)
+        currentModel = model?.optString("currentValue").orEmpty()
+        effortChoices = choicesOf(effort)
+        currentEffort = effort?.optString("currentValue").orEmpty()
+    }
+
+    /** The values of one config option. They can be a flat list or grouped; groups are flattened. */
+    private fun choicesOf(option: JSONObject?): List<Choice> {
+        val out = ArrayList<Choice>()
+        val arr = option?.optJSONArray("options") ?: return out
+        fun add(a: JSONArray) {
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val inner = o.optJSONArray("options")
+                if (inner != null) {
+                    add(inner)
+                } else {
+                    val v = o.optString("value")
+                    if (v.isNotEmpty()) out.add(Choice(v, o.optString("name").ifEmpty { v }))
+                }
+            }
+        }
+        add(arr)
+        return out
+    }
+
+    /** Uses another model for this chat, right now, and remembers it for the next start. Not while a reply is running. */
+    fun switchModel(value: String) {
+        if (!ready || busy || value == currentModel) return
+        AgentConfig.setModel(value)
+        val before = currentModel
+        currentModel = value
+        if (viaConfigOptions) {
+            sendConfig("model", value) { ok ->
+                if (!ok) currentModel = before
+            }
+        } else {
+            val sid = sessionId ?: return
+            request("session/set_model", JSONObject().put("sessionId", sid).put("modelId", value)) { resp ->
+                if (resp.has("error")) {
+                    currentModel = before
+                    addMessage("system", "Could not change the model: ${errorText(resp)}")
+                }
+            }
+        }
+    }
+
+    /** Sets how hard the model thinks (one of [effortChoices]). The choice is kept for later sessions. */
+    fun setEffort(value: String) {
+        if (!ready || busy || !viaConfigOptions || value == currentEffort) return
+        wantedEffort = value
+        PluginEnv.putSetting("effort", value)
+        val before = currentEffort
+        currentEffort = value
+        sendConfig("effort", value) { ok ->
+            if (!ok) currentEffort = before
+        }
+    }
+
+    /** After a session opens or the model changes: puts the thinking level the user chose back, if the model has it. */
+    private fun ensureEffort() {
+        val want = wantedEffort
+        if (want.isEmpty() || !viaConfigOptions || want == currentEffort) return
+        if (effortChoices.none { it.value == want }) return
+        currentEffort = want
+        sendConfig("effort", want) { }
+    }
+
+    private fun sendConfig(configId: String, value: String, done: (Boolean) -> Unit) {
+        val sid = sessionId ?: return
+        val params = JSONObject().put("sessionId", sid).put("configId", configId).put("value", value)
+        request("session/set_config_option", params) { resp ->
+            if (resp.has("error")) {
+                addMessage("system", "Could not change $configId: ${errorText(resp)}")
+                done(false)
+            } else {
+                resp.optJSONObject("result")?.optJSONArray("configOptions")?.let { applyConfigOptions(it) }
+                done(true)
+                if (configId == "model") ensureEffort()
             }
         }
     }
@@ -515,6 +727,14 @@ object AcpChat {
             when (update.optString("sessionUpdate")) {
                 "agent_message_chunk" -> appendChunk("agent", chunkText(update))
                 "agent_thought_chunk" -> appendChunk("thought", chunkText(update))
+                "config_option_update" -> update.optJSONArray("configOptions")?.let { applyConfigOptions(it) }
+                "current_mode_update" -> {
+                    val m = update.optString("currentModeId")
+                    if (m.isNotEmpty()) {
+                        mode = m
+                        wantedMode = m
+                    }
+                }
                 "tool_call" -> {
                     val id = update.optString("toolCallId")
                     val title = update.optString("title", "tool call")

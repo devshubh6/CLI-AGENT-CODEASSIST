@@ -61,7 +61,7 @@ class CliAgentsUiPlugin : UiPlugin {
                 title = "CLI Agents",
                 iconId = "sparkle",
                 anchor = ToolWindowAnchor.RIGHT,
-            ) { ctx -> CliAgentsPanel(ctx) },
+            ) { ctx -> ClaudeTheme { CliAgentsPanel(ctx) } },
         )
     }
 }
@@ -139,28 +139,31 @@ private fun CliAgentsPanel(ctx: UiContext) {
     val setupOpen = forceSetup || showSetup
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Header(
-            settingsOpen = showSettings,
-            onToggleSettings = {
-                showSettings = !showSettings
-                if (showSettings) {
-                    showTerminal = false
-                    if (!forceSetup) showSetup = false
-                }
-            },
-            onStartOpenCode = {
-                if (Setup.opencodeReady) {
-                    showSetup = false
-                    showSettings = false
-                    AcpChat.start("OpenCode", "opencode acp", projectPath)
-                } else {
-                    showSetup = true
-                }
-            },
-        )
+        // The chat has its own top bar (like the Claude app); Settings and Setup use this one.
+        if (showSettings || setupOpen) {
+            Header(
+                settingsOpen = showSettings,
+                onToggleSettings = {
+                    showSettings = !showSettings
+                    if (showSettings) {
+                        showTerminal = false
+                        if (!forceSetup) showSetup = false
+                    }
+                },
+                onStartOpenCode = {
+                    if (Setup.opencodeReady) {
+                        showSetup = false
+                        showSettings = false
+                        AcpChat.start("OpenCode", "opencode acp", projectPath)
+                    } else {
+                        showSetup = true
+                    }
+                },
+            )
+        }
 
         when {
             showSettings -> SettingsPanel(
@@ -193,6 +196,17 @@ private fun CliAgentsPanel(ctx: UiContext) {
                 projectPath = projectPath,
                 activeFile = ctx.activeFilePath,
                 onOpenSetup = { showSetup = true },
+                onOpenSettings = {
+                    showSettings = true
+                    showTerminal = false
+                },
+                onStartAgent = {
+                    if (Setup.opencodeReady) {
+                        AcpChat.start("OpenCode", "opencode acp", projectPath)
+                    } else {
+                        showSetup = true
+                    }
+                },
                 modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
             )
         }
@@ -232,9 +246,9 @@ private fun Header(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(imageVector = Ic.Logo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(32.dp))
+        Icon(imageVector = Ic.Starburst, contentDescription = null, tint = cs.primary, modifier = Modifier.size(28.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text("CLI Agents", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("CLI Agents", fontWeight = FontWeight.Medium, fontSize = 17.sp, fontFamily = ClaudeSerif)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dot))
                 Text(
@@ -339,6 +353,9 @@ private fun SettingsPanel(
                 onClick = { copier.copy(AcpChat.transcript()) },
             )
         }
+
+        SettingsHeading("Skills")
+        SkillsCard(onRestart = onRestart)
 
         SettingsHeading("Tools")
         SoftCard {

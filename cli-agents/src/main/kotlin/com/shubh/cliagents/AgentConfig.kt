@@ -123,6 +123,38 @@ object AgentConfig {
         }
     }
 
+    /**
+     * The thinking level ("variant": low, medium, high ...) saved for the Build agent, or null if none. The same level is
+     * written for the Plan agent, so both think the same.
+     */
+    fun currentVariant(): String? {
+        val file = configFile() ?: return null
+        return readConfig(file).optJSONObject("agent")?.optJSONObject("build")?.optString("variant")?.ifEmpty { null }
+    }
+
+    /**
+     * Saves the thinking level OpenCode uses next time it starts (null removes it, so the model's normal behaviour is
+     * used). It goes into `agent.build.variant` and `agent.plan.variant`. Restart the agent for it to take effect.
+     */
+    fun setVariant(variant: String?) {
+        val file = configFile() ?: return
+        try {
+            val cfg = readConfig(file)
+            val agent = cfg.optJSONObject("agent") ?: JSONObject()
+            for (name in listOf("build", "plan")) {
+                val a = agent.optJSONObject(name) ?: JSONObject()
+                if (variant == null) a.remove("variant") else a.put("variant", variant)
+                if (a.length() == 0) agent.remove(name) else agent.put(name, a)
+            }
+            if (agent.length() == 0) cfg.remove("agent") else cfg.put("agent", agent)
+            if (!cfg.has("\$schema")) cfg.put("\$schema", "https://opencode.ai/config.json")
+            file.parentFile?.mkdirs()
+            file.writeText(cfg.toString(2), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Runner.append("[config] Could not save the thinking level: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
     private fun isOurBlock(block: JSONObject?): Boolean {
         if (block == null) return false
         if (block.length() != GUARDED.size) return false

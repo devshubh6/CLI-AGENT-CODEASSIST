@@ -25,14 +25,14 @@ internal object SystemPicker {
     }
 
     /** [mime] is "image/*" for photos or "*/*" for any file. The chosen file is copied to the cache and attached. */
-    fun pick(ctx: Context, mime: String): Boolean {
+    fun pick(ctx: Context, mime: String, onPicked: ((File) -> Unit)? = null): Boolean {
         val act = activityOf(ctx) ?: return false
         return try {
             val key = "cli-agents-pick-" + System.nanoTime()
             var launcher: ActivityResultLauncher<String>? = null
             launcher = act.activityResultRegistry.register(key, ActivityResultContracts.GetContent()) { uri ->
                 launcher?.unregister()
-                if (uri != null) copyAndAttach(act, uri)
+                if (uri != null) copyAndAttach(act, uri, onPicked)
             }
             launcher.launch(mime)
             true
@@ -42,7 +42,7 @@ internal object SystemPicker {
         }
     }
 
-    private fun copyAndAttach(ctx: Context, uri: Uri) {
+    private fun copyAndAttach(ctx: Context, uri: Uri, onPicked: ((File) -> Unit)?) {
         Thread({
             try {
                 val name = displayName(ctx, uri)
@@ -55,7 +55,8 @@ internal object SystemPicker {
                 val named = File(dir, name)
                 if (named.exists()) named.delete()
                 target.renameTo(named)
-                Attachments.add(if (named.exists()) named else target)
+                val picked = if (named.exists()) named else target
+                if (onPicked != null) onPicked(picked) else Attachments.add(picked)
             } catch (e: Exception) {
                 Runner.append("[attach] Could not read the chosen file: ${e.message ?: e.javaClass.simpleName}")
             }

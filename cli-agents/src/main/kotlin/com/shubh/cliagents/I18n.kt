@@ -381,6 +381,16 @@ object I18n {
         "Terminal" to "Terminal",
         "Cancel" to "Cancel",
         "Logs appear here when you download or install something." to "Download ya install karne par log yahan dikhenge.",
+        "Skills" to "Skills",
+        "Add skills" to "Skills jodo",
+        "Paste a GitHub link, a link to a .zip or SKILL.md, or a file or folder path on your phone." to
+            "GitHub link, .zip ya SKILL.md ka link, ya phone ki file ya folder ka path paste karo.",
+        "Choose file" to "File chuno",
+        "Save & add" to "Save karo aur jodo",
+        "Restart agent now" to "Agent abhi dobara shuru karo",
+        "Installed skills" to "Installed skills",
+        "Remove all skills" to "Saari skills hatao",
+        "Remove" to "Hatao",
     )
 
     private val hi: Map<String, String> = mapOf(
@@ -473,6 +483,16 @@ object I18n {
         "Terminal" to "टर्मिनल",
         "Cancel" to "रद्द करें",
         "Logs appear here when you download or install something." to "डाउनलोड या इंस्टॉल करने पर लॉग यहाँ दिखेंगे।",
+        "Skills" to "स्किल्स",
+        "Add skills" to "स्किल्स जोड़ें",
+        "Paste a GitHub link, a link to a .zip or SKILL.md, or a file or folder path on your phone." to
+            "GitHub लिंक, .zip या SKILL.md का लिंक, या फ़ोन की फ़ाइल या फ़ोल्डर का पाथ पेस्ट करें।",
+        "Choose file" to "फ़ाइल चुनें",
+        "Save & add" to "सेव करें और जोड़ें",
+        "Restart agent now" to "एजेंट अभी फिर से शुरू करें",
+        "Installed skills" to "इंस्टॉल की हुई स्किल्स",
+        "Remove all skills" to "सारी स्किल्स हटाएं",
+        "Remove" to "हटाएं",
     )
 }
 

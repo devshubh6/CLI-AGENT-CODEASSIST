@@ -108,7 +108,15 @@ internal object Cli {
 
 // ---- Models that OpenCode knows ---------------------------------------------------------------------
 
-class ModelInfo(val id: String, val name: String, val free: Boolean, val context: Long, val output: Long)
+class ModelInfo(
+    val id: String,
+    val name: String,
+    val free: Boolean,
+    val context: Long,
+    val output: Long,
+    /** How hard the model thinks: the names OpenCode lists as variants (low, medium, high ...). Empty if it has none. */
+    val variants: List<String> = emptyList(),
+)
 
 /**
  * The list comes from `opencode models --verbose` (OpenCode prints each `provider/model` line followed by a JSON
@@ -126,6 +134,16 @@ object Models {
     private val idLine = Regex("^[A-Za-z0-9_.\\-]+/\\S+$")
 
     fun find(id: String?): ModelInfo? = if (id == null) null else list.firstOrNull { it.id == id }
+
+    /** The model OpenCode uses ("provider/model") according to its config file; null when OpenCode picks its own. */
+    var selected by mutableStateOf<String?>(null)
+        private set
+
+    /** Reads the saved model from OpenCode's config. Cheap. Also removes a thinking level an older version wrote there. */
+    fun loadSelection() {
+        selected = AgentConfig.currentModel()
+        if (AgentConfig.currentVariant() != null) AgentConfig.setVariant(null)
+    }
 
     fun load(force: Boolean = false) {
         if (loading || (!force && list.isNotEmpty())) return
@@ -183,12 +201,21 @@ object Models {
             id.startsWith("opencode/") || id.contains("free")
         }
         val limit = json?.optJSONObject("limit")
+        val variants = ArrayList<String>()
+        val vObj = json?.optJSONObject("variants")
+        if (vObj != null) {
+            val keys = vObj.keys()
+            while (keys.hasNext()) variants.add(keys.next())
+        }
+        val order = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
+        variants.sortWith(compareBy({ val i = order.indexOf(it); if (i < 0) order.size else i }, { it }))
         return ModelInfo(
             id = id,
             name = json?.optString("name").orEmpty().ifEmpty { id.substringAfter('/') },
             free = free,
             context = limit?.optLong("context", 0L) ?: 0L,
             output = limit?.optLong("output", 0L) ?: 0L,
+            variants = variants,
         )
     }
 }

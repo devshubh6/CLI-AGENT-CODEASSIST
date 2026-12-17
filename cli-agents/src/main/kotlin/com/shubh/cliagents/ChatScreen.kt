@@ -25,11 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.withStyle
@@ -59,21 +62,37 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The Chat tab: pick the agent, read the conversation, answer permission prompts, type a message. */
+/**
+ * The chat, drawn like the Claude phone app: a slim top bar, the conversation on the plain page (your messages in
+ * soft bubbles, the agent's answers as serif text), and one big rounded composer at the bottom with a "+" button,
+ * the Plan / Build switch and a round send button.
+ */
 @Composable
-internal fun ChatScreen(projectPath: String?, activeFile: String?, onOpenSetup: () -> Unit, modifier: Modifier) {
+internal fun ChatScreen(
+    projectPath: String?,
+    activeFile: String?,
+    onOpenSetup: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onStartAgent: () -> Unit,
+    modifier: Modifier,
+) {
     // Which panel replaces the conversation: "" (none), history, tokens, photos, files, models.
     var pane by remember { mutableStateOf("") }
     // Permission must stay visible above the input; do not let it get scrolled away.
     val hasPermission = AcpChat.permission != null
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val paneModifier = Modifier.weight(1f).fillMaxWidth()
-        AgentBar(
+        TopBar(
             projectPath = projectPath,
-            historyOpen = pane == "history",
-            tokensOpen = pane == "tokens",
+            pane = pane,
             onToggleHistory = { pane = if (pane == "history") "" else "history" },
             onToggleTokens = { pane = if (pane == "tokens") "" else "tokens" },
+            onNewChat = {
+                pane = ""
+                AcpChat.newChat()
+            },
+            onOpenSettings = onOpenSettings,
+            onStartAgent = onStartAgent,
         )
         when (pane) {
             "history" -> HistoryPane(onDone = { pane = "" }, modifier = paneModifier)
@@ -92,51 +111,85 @@ internal fun ChatScreen(projectPath: String?, activeFile: String?, onOpenSetup: 
     }
 }
 
-// ---- Agent bar ----------------------------------------------------------------------------------------
+// ---- Top bar ------------------------------------------------------------------------------------------
 
 @Composable
-private fun AgentBar(
+private fun TopBar(
     projectPath: String?,
-    historyOpen: Boolean,
-    tokensOpen: Boolean,
+    pane: String,
     onToggleHistory: () -> Unit,
     onToggleTokens: () -> Unit,
+    onNewChat: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onStartAgent: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val state = AcpChat.agentState
+    val dot = when {
+        AcpChat.busy -> WarnOrange
+        state.startsWith("Ready") -> OkGreen
+        state.startsWith("Failed") || state.contains("exited") -> ErrRed
+        AcpChat.active -> WarnOrange
+        else -> muted()
+    }
+    val statusText = when {
+        AcpChat.busy -> "Working"
+        state.startsWith("Ready") -> "Ready"
+        else -> state
+    }
+    val title = when (pane) {
+        "history" -> tr("Chat history")
+        "tokens" -> tr("Token usage")
+        else -> chatTitle(projectPath)
+    }
     Row(
+        modifier = Modifier.fillMaxWidth().height(52.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Ico(Ic.Folder, muted(), 15.dp)
-        Spacer(Modifier.size(4.dp))
-        Text(
-            text = projectLabel(projectPath),
-            fontSize = 12.sp,
-            color = muted(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        IconAction(Ic.Add, "New chat", cs.primary, size = 36.dp) { AcpChat.newChat() }
         IconAction(
-            icon = Ic.Chart,
-            description = if (tokensOpen) "Back to chat" else "Token usage",
-            tint = if (tokensOpen) cs.primary else muted(),
-            size = 36.dp,
-            onClick = onToggleTokens,
-        )
-        IconAction(
-            icon = Ic.History,
-            description = if (historyOpen) "Back to chat" else "Chat history",
-            tint = if (historyOpen) cs.primary else muted(),
-            size = 36.dp,
+            icon = if (pane == "history") Ic.Close else Ic.Menu,
+            description = if (pane == "history") "Back to chat" else "Chat history",
+            tint = cs.onSurface,
+            size = 42.dp,
             onClick = onToggleHistory,
         )
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(dot))
+                Text(statusText, fontSize = 11.sp, color = muted(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (!AcpChat.active && Setup.opencodeReady) {
+            IconAction(Ic.Play, "Start agent", OkGreen, size = 38.dp, onClick = onStartAgent)
+        }
+        IconAction(
+            icon = Ic.Chart,
+            description = if (pane == "tokens") "Back to chat" else "Token usage",
+            tint = if (pane == "tokens") cs.primary else muted(),
+            size = 38.dp,
+            onClick = onToggleTokens,
+        )
+        IconAction(Ic.Compose, "New chat", cs.onSurface, size = 38.dp, onClick = onNewChat)
+        IconAction(Ic.Settings, "Settings", muted(), size = 38.dp, onClick = onOpenSettings)
     }
 }
 
 private fun projectLabel(path: String?): String =
     if (path == null) "No project open" else path.trimEnd('/').substringAfterLast('/')
+
+/** The first thing the user wrote, like the Claude app names a chat; the project name while the chat is empty. */
+private fun chatTitle(projectPath: String?): String {
+    val first = AcpChat.messages.firstOrNull { it.role == "user" }
+        ?.text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
+    return (first ?: projectLabel(projectPath)).take(48)
+}
 
 // ---- Conversation ---------------------------------------------------------------------------------
 
@@ -159,12 +212,7 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
         if (stick && snapshot.isNotEmpty()) listState.scrollToItem(snapshot.size)
     }
 
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .border(1.dp, cs.outlineVariant, shape),
-    ) {
+    Box(modifier = modifier) {
         if (snapshot.isEmpty()) {
             EmptyState(onOpenSetup, Modifier.fillMaxSize())
         } else {
@@ -172,8 +220,8 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(snapshot, key = { index, _ -> index }) { _, m -> MessageItem(m) }
                     item(key = "end") { Spacer(Modifier.height(1.dp)) }
@@ -183,11 +231,11 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
             if (showJump) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(12.dp)
-                        .size(40.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(8.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(cs.primaryContainer)
+                        .background(cs.surface)
                         .border(1.dp, cs.outlineVariant, CircleShape)
                         .clickable {
                             stick = true
@@ -195,7 +243,7 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Ico(Ic.ArrowDown, cs.onPrimaryContainer, 22.dp)
+                    Ico(Ic.ArrowDown, cs.onSurface, 22.dp)
                 }
             }
         }
@@ -204,22 +252,33 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
 
 @Composable
 private fun EmptyState(onOpenSetup: () -> Unit, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
     val noAgent = !Setup.opencodeReady
     Column(
         modifier = modifier.padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(imageVector = Ic.Logo, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(56.dp))
-        Spacer(Modifier.height(12.dp))
+        Icon(imageVector = Ic.Starburst, contentDescription = null, tint = cs.primary, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             if (noAgent) "OpenCode is not installed" else "What should we work on?",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp,
+            fontFamily = ClaudeSerif,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
             textAlign = TextAlign.Center,
         )
+        if (!noAgent && AcpChat.mode == "plan") {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Plan mode: the agent only reads and plans. Switch to Build to let it edit.",
+                fontSize = 12.sp,
+                color = muted(),
+                textAlign = TextAlign.Center,
+            )
+        }
         if (noAgent) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             ActionButton("Open Setup", Ic.Build, onClick = onOpenSetup)
         }
     }
@@ -243,43 +302,28 @@ private fun UserBubble(text: String) {
         Column(
             modifier = Modifier
                 .widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
-                .background(cs.primaryContainer)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .clip(RoundedCornerShape(20.dp))
+                .background(cs.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            androidx.compose.material3.Text(text, color = cs.onPrimaryContainer, fontSize = 14.sp, lineHeight = 20.sp)
+            androidx.compose.material3.Text(text, color = cs.onSurface, fontSize = 15.sp, lineHeight = 22.sp)
         }
     }
 }
 
+/** The agent's answer: no bubble, serif text on the page, a quiet copy button under it. */
 @Composable
 private fun AgentBubble(text: String) {
-    val cs = MaterialTheme.colorScheme
     val clipboard = rememberCopier()
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp))
-            .background(cs.surfaceVariant.copy(alpha = 0.6f))
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        RichText(text, MaterialTheme.colorScheme.onSurface)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Ico(Ic.Sparkle, cs.primary, 14.dp)
-            Spacer(Modifier.size(6.dp))
-            Text(
-                AcpChat.agentName.ifEmpty { "Agent" },
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = cs.primary,
-                modifier = Modifier.weight(1f),
-            )
-            IconAction(Ic.Copy, "Copy message", muted(), size = 30.dp) {
+            IconAction(Ic.Copy, "Copy message", muted(), size = 32.dp) {
                 clipboard.copy(text)
             }
-        }
-        Column(modifier = Modifier.padding(end = 8.dp)) {
-            RichText(text, cs.onSurface)
         }
     }
 }
@@ -288,12 +332,18 @@ private fun AgentBubble(text: String) {
 @Composable
 private fun RichText(text: String, color: Color) {
     val parts = remember(text) { splitFences(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { (isCode, body) ->
             if (isCode) {
                 CodeBlock(body)
             } else if (body.isNotBlank()) {
-                Text(renderMarkdown(body), color = color, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(
+                    renderMarkdown(body),
+                    color = color,
+                    fontSize = 15.5.sp,
+                    lineHeight = 24.sp,
+                    fontFamily = ClaudeSerif,
+                )
             }
         }
     }
@@ -317,7 +367,7 @@ private fun renderMarkdown(src: String): AnnotatedString = buildAnnotatedString 
             if (b != null) line = "  ".repeat(b.groupValues[1].length / 2) + "\u2022  " + b.groupValues[2]
         }
         if (level > 0) {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (19 - level).coerceAtLeast(14).sp)) { appendInline(line) }
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (20 - level).coerceAtLeast(15).sp)) { appendInline(line) }
         } else {
             appendInline(line)
         }
@@ -338,7 +388,7 @@ private fun AnnotatedString.Builder.appendInline(s: String) {
         } else if (s[i] == '`') {
             val e = s.indexOf('`', i + 1)
             if (e > i + 1) {
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x33808080))) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, background = Color(0x33808080))) {
                     append(s.substring(i + 1, e))
                 }
                 i = e + 1
@@ -375,32 +425,34 @@ private fun splitFences(text: String): List<Pair<Boolean, String>> {
 
 @Composable
 private fun CodeBlock(code: String) {
+    val cs = MaterialTheme.colorScheme
     val clipboard = rememberCopier()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF1E1E1E)),
+            .background(cs.surfaceVariant)
+            .border(1.dp, cs.outlineVariant, shape),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("code", fontSize = 10.sp, color = Color(0xFF9E9E9E), modifier = Modifier.weight(1f))
-            IconAction(Ic.Copy, "Copy code", Color(0xFFD4D4D4), size = 28.dp) {
+            Text("code", fontSize = 11.sp, color = muted(), modifier = Modifier.weight(1f))
+            IconAction(Ic.Copy, "Copy code", muted(), size = 30.dp) {
                 clipboard.copy(code)
             }
         }
         Text(
             text = code,
-            color = Color(0xFFD4D4D4),
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
+            color = cs.onSurface,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         )
     }
 }
@@ -414,13 +466,13 @@ private fun ThoughtRow(text: String) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable { open = !open }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Ico(Ic.Bulb, muted(), 14.dp)
+            Ico(Ic.Starburst, MaterialTheme.colorScheme.primary, 14.dp)
             Text(
                 text = if (open) "Thinking" else thoughtTitle(text),
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 color = muted(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -431,9 +483,10 @@ private fun ThoughtRow(text: String) {
         if (open) {
             Text(
                 text,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
                 color = muted(),
+                fontFamily = ClaudeSerif,
                 modifier = Modifier.padding(start = 20.dp, top = 4.dp),
             )
         }
@@ -452,20 +505,20 @@ private fun ToolChip(text: String) {
     val title = if (hasStatus) text.substringBeforeLast(" [") else text
     val status = if (hasStatus) text.substringAfterLast(" [").removeSuffix("]") else ""
     val (icon, tint) = when (status) {
-        "completed" -> Ic.Check to OkGreen
+        "completed" -> Ic.Tick to OkGreen
         "failed" -> Ic.Error to ErrRed
         else -> Ic.Hourglass to WarnOrange
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cs.surfaceVariant.copy(alpha = 0.3f))
+            .background(cs.surface)
             .border(1.dp, cs.outlineVariant, shape)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Ico(Ic.Build, muted(), 16.dp)
         Text(
@@ -485,7 +538,7 @@ private fun ToolChip(text: String) {
 private fun SystemNote(text: String) {
     Text(
         text = text,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         color = muted(),
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -514,14 +567,13 @@ private fun Suggestions(projectPath: String?, activeFile: String?) {
             Row(
                 modifier = Modifier
                     .clip(shape)
+                    .background(cs.surface)
                     .border(1.dp, cs.outlineVariant, shape)
                     .clickable { AcpChat.send(prompt) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Ico(Ic.Sparkle, cs.primary, 14.dp)
-                Text(label, fontSize = 12.sp, maxLines = 1)
+                Text(label, fontSize = 13.sp, maxLines = 1)
             }
         }
     }
@@ -536,6 +588,7 @@ private fun relativeToProject(projectPath: String?, file: String?): String? {
 
 @Composable
 private fun PermissionCard() {
+    val cs = MaterialTheme.colorScheme
     val p = AcpChat.permission ?: return
     // Keep the prompt visible and scrollable so long command details never push Allow/Deny off-screen.
     SoftCard(borderColor = WarnOrange, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
@@ -556,13 +609,13 @@ private fun PermissionCard() {
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 15.sp,
-                    color = Color(0xFFD4D4D4),
+                    color = cs.onSurface,
                     maxLines = 8,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1E1E1E))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cs.surfaceVariant)
                         .padding(8.dp),
                 )
             }
@@ -571,7 +624,7 @@ private fun PermissionCard() {
                     val allow = o.kind.startsWith("allow")
                     ActionButton(
                         label = o.name.ifEmpty { o.optionId },
-                        icon = if (allow) Ic.Check else Ic.Close,
+                        icon = if (allow) Ic.Tick else Ic.Close,
                         primary = allow,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { AcpChat.answerPermission(o.optionId) },
@@ -588,6 +641,8 @@ private fun PermissionCard() {
         }
     }
 }
+
+// ---- Composer -----------------------------------------------------------------------------------
 
 @Composable
 private fun InputBar(onPick: (String) -> Unit) {
@@ -607,32 +662,13 @@ private fun InputBar(onPick: (String) -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (AcpChat.busy) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LinearProgressIndicator(modifier = Modifier.weight(1f))
-                Text("Working ${clock(seconds)}", fontSize = 11.sp, color = muted())
-            }
-        }
-        // Files and photos waiting to be sent with the next message.
-        if (Attachments.items.isNotEmpty()) {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Attachments.items.toList().forEach { a ->
-                    val shape = RoundedCornerShape(16.dp)
-                    Row(
-                        modifier = Modifier
-                            .clip(shape)
-                            .background(cs.primaryContainer)
-                            .padding(start = 10.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Ico(if (a.isImage) Ic.Image else Ic.File, cs.onPrimaryContainer, 14.dp)
-                        Spacer(Modifier.size(6.dp))
-                        Text(a.name, fontSize = 12.sp, color = cs.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-                        IconAction(Ic.Close, "Remove", cs.onPrimaryContainer, size = 28.dp) { Attachments.remove(a) }
-                    }
-                }
+                Ico(Ic.Starburst, cs.primary, 14.dp)
+                Text("Working ${clock(seconds)}", fontSize = 12.sp, color = muted())
             }
         }
         // The "+" menu: photo, file, model.
@@ -650,46 +686,331 @@ private fun InputBar(onPick: (String) -> Unit) {
                     menu = false
                     if (!SystemPicker.pick(context, "*/*")) onPick("files")
                 }
-                MenuChip("Model", Ic.Sparkle) {
-                    menu = false
-                    onPick("models")
-                }
             }
         }
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+
+        val shape = RoundedCornerShape(26.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(cs.surface)
+                .border(1.dp, cs.outlineVariant, shape)
+                .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
         ) {
-            IconAction(
-                icon = if (menu) Ic.Close else Ic.Add,
-                description = "Attach photo, file or pick model",
-                tint = cs.primary,
-                modifier = Modifier.padding(bottom = 6.dp),
-                size = 40.dp,
-                onClick = { menu = !menu },
-            )
-            OutlinedTextField(
+            // Files and photos waiting to be sent with the next message.
+            if (Attachments.items.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, start = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Attachments.items.toList().forEach { a ->
+                        val chip = RoundedCornerShape(16.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(chip)
+                                .background(cs.surfaceVariant)
+                                .padding(start = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Ico(if (a.isImage) Ic.Image else Ic.File, cs.onSurface, 14.dp)
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                a.name,
+                                fontSize = 12.sp,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp),
+                            )
+                            IconAction(Ic.Close, "Remove", cs.onSurface, size = 28.dp) { Attachments.remove(a) }
+                        }
+                    }
+                }
+            }
+
+            TextField(
                 value = text,
                 onValueChange = { text = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 enabled = AcpChat.ready,
+                textStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
                 placeholder = { Text(if (AcpChat.ready) "Message the agent" else "Starting the agent ...") },
-                shape = RoundedCornerShape(24.dp),
-                maxLines = 4,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                ),
+                maxLines = 6,
             )
-            if (AcpChat.busy) {
-                CircleButton(Ic.Stop, "Stop reply", ErrRed, enabled = true) { AcpChat.cancel() }
-            } else {
-                val canSend = AcpChat.ready && (text.isNotBlank() || Attachments.items.isNotEmpty())
-                CircleButton(Ic.Send, "Send", cs.primary, enabled = canSend) {
-                    val files = Attachments.items.toList()
-                    AcpChat.send(text, files)
-                    Attachments.clear()
-                    text = ""
-                    menu = false
+
+            // The model and how hard it thinks: their own row, so nothing is cut off on a narrow phone.
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ModelPill()
+                EffortPill()
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // "+": photo, file, model.
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, cs.outline, CircleShape)
+                        .clickable { menu = !menu },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Ico(if (menu) Ic.Close else Ic.Add, cs.onSurface, 20.dp)
+                }
+
+                ModeSwitch()
+
+                Spacer(Modifier.weight(1f))
+
+                if (AcpChat.busy) {
+                    CircleButton(Ic.Stop, "Stop reply", cs.onSurface, cs.surface, enabled = true) { AcpChat.cancel() }
+                } else {
+                    val canSend = AcpChat.ready && (text.isNotBlank() || Attachments.items.isNotEmpty())
+                    CircleButton(Ic.ArrowUpward, "Send", cs.primary, Color.White, enabled = canSend) {
+                        val files = Attachments.items.toList()
+                        AcpChat.send(text, files)
+                        Attachments.clear()
+                        text = ""
+                        menu = false
+                    }
                 }
             }
         }
+    }
+}
+
+/** A small tappable label with a down arrow, like the model name in the Claude app. */
+@Composable
+private fun SelectorPill(label: String, icon: ImageVector?, enabled: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .border(1.dp, cs.outlineVariant, shape)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
+            .alpha(if (enabled) 1f else 0.5f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) Ico(icon, cs.primary, 15.dp)
+        androidx.compose.material3.Text(
+            label,
+            fontSize = 13.sp,
+            color = cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 180.dp),
+        )
+        Ico(Ic.ArrowDown, muted(), 16.dp)
+    }
+}
+
+/** The model OpenCode uses. Tap to open the list (free models first); picking one restarts the agent, the chat stays. */
+@Composable
+private fun ModelPill() {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
+    val fromAgent = AcpChat.modelChoices.isNotEmpty()
+    LaunchedEffect(Unit) { Models.loadSelection() }
+    // The agent tells us its models; only without that do we ask the OpenCode program for its catalogue.
+    LaunchedEffect(AcpChat.ready, fromAgent) { if (AcpChat.ready && !fromAgent) Models.load() }
+
+    val enabled = Setup.opencodeReady && AcpChat.ready && !AcpChat.busy
+    val selected = AcpChat.currentModel.ifEmpty { Models.selected.orEmpty() }
+    val items: List<ModelItem> = if (fromAgent) {
+        AcpChat.modelChoices.map { c ->
+            val info = Models.find(c.value)
+            ModelItem(c.value, c.name, info?.free == true, info?.context ?: 0L)
+        }
+    } else {
+        Models.list.filter { showAll || it.free || it.id == selected }.map { ModelItem(it.id, it.name, it.free, it.context) }
+    }.sortedWith(compareBy({ !it.free }, { it.id }))
+    val label = items.firstOrNull { it.id == selected }?.name
+        ?: selected.substringAfter('/').ifEmpty { "Default model" }
+    Box {
+        SelectorPill(label, Ic.Sparkle, enabled) { open = true }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.widthIn(min = 260.dp, max = 320.dp).heightIn(max = 420.dp),
+        ) {
+            Text(
+                "Model",
+                fontFamily = ClaudeSerif,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            if (!fromAgent && Models.loading) {
+                Text("Loading the model list ...", fontSize = 12.sp, color = muted(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            } else if (items.isEmpty()) {
+                Text(
+                    "Could not read the model list from OpenCode.",
+                    fontSize = 12.sp,
+                    color = muted(),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            items.forEach { m ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            androidx.compose.material3.Text(
+                                m.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                m.id + if (m.context > 0) "  ·  ${m.context / 1000}K" else "",
+                                fontSize = 11.sp,
+                                color = muted(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    trailingIcon = {
+                        if (m.id == selected) {
+                            Ico(Ic.Tick, cs.primary, 18.dp)
+                        } else if (m.free) {
+                            Text("FREE", fontSize = 10.sp, color = OkGreen, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        AcpChat.switchModel(m.id)
+                    },
+                )
+            }
+            if (!fromAgent) {
+                DropdownMenuItem(
+                    text = { Text(if (showAll) "Free models only" else "Show all models", fontSize = 13.sp, color = cs.primary) },
+                    onClick = { showAll = !showAll },
+                )
+            }
+        }
+    }
+}
+
+private class ModelItem(val id: String, val name: String, val free: Boolean, val context: Long)
+
+/**
+ * How hard the model thinks (low, medium, high ...). It lists only what OpenCode reports for the chosen model: a model
+ * with no such levels shows no button at all.
+ */
+@Composable
+private fun EffortPill() {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val choices = AcpChat.effortChoices
+    if (choices.isEmpty()) return
+
+    val effort = AcpChat.currentEffort
+    val enabled = Setup.opencodeReady && AcpChat.ready && !AcpChat.busy
+    val current = choices.firstOrNull { it.value == effort }
+    Box {
+        SelectorPill(effortLabel(current?.name ?: effort.ifEmpty { "Default" }), Ic.Starburst, enabled) { open = true }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.widthIn(min = 200.dp),
+        ) {
+            Text(
+                "Thinking effort",
+                fontFamily = ClaudeSerif,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            choices.forEach { c ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            effortLabel(c.name),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    },
+                    trailingIcon = { if (c.value == effort) Ico(Ic.Tick, cs.primary, 18.dp) },
+                    onClick = {
+                        open = false
+                        AcpChat.setEffort(c.value)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun effortLabel(variant: String): String = when (variant) {
+    "xhigh" -> "Extra high"
+    else -> variant.replaceFirstChar { it.uppercase() }
+}
+
+/** Plan (the agent only reads and plans) or Build (it may edit files and run commands). */
+@Composable
+private fun ModeSwitch() {
+    val cs = MaterialTheme.colorScheme
+    val enabled = AcpChat.ready && !AcpChat.busy
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(cs.surfaceVariant)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        ModeChip("Plan", Ic.Plan, AcpChat.mode == "plan", enabled) { AcpChat.switchMode("plan") }
+        ModeChip("Build", Ic.Build, AcpChat.mode != "plan", enabled) { AcpChat.switchMode("build") }
+    }
+}
+
+@Composable
+private fun ModeChip(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) cs.surface else Color.Transparent)
+            .then(if (selected) Modifier.border(1.dp, cs.outlineVariant, shape) else Modifier)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.5f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Ico(icon, if (selected) cs.primary else muted(), 15.dp)
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) cs.onSurface else muted(),
+            maxLines = 1,
+        )
     }
 }
 
@@ -700,6 +1021,7 @@ private fun MenuChip(label: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(shape)
+            .background(cs.surface)
             .border(1.dp, cs.outlineVariant, shape)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -712,20 +1034,27 @@ private fun MenuChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CircleButton(icon: ImageVector, description: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+private fun CircleButton(
+    icon: ImageVector,
+    description: String,
+    container: Color,
+    iconTint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     IconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
-            .size(48.dp)
+            .size(38.dp)
             .clip(CircleShape)
-            .background(if (enabled) color else muted().copy(alpha = 0.25f)),
+            .background(if (enabled) container else container.copy(alpha = 0.3f)),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
+            tint = iconTint,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
