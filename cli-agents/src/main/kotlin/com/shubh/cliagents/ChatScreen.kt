@@ -1,6 +1,22 @@
 package com.shubh.cliagents
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -649,6 +665,12 @@ private fun InputBar(onPick: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    // Plan / Build is hidden until the bar is dragged up a little (or while the "+" menu is open).
+    var modeOpen by remember { mutableStateOf(false) }
+    // "+" and the model buttons appear only once the bar is tapped (or while it holds something to send).
+    var focused by remember { mutableStateOf(false) }
+    val expanded = focused || menu || text.isNotEmpty() || Attachments.items.isNotEmpty()
+    val dragStep = with(LocalDensity.current) { 22.dp.toPx() }
     val context = LocalContext.current
 
     var seconds by remember { mutableStateOf(0) }
@@ -671,12 +693,21 @@ private fun InputBar(onPick: (String) -> Unit) {
                 Text("Working ${clock(seconds)}", fontSize = 12.sp, color = muted())
             }
         }
-        // The "+" menu: photo, file, model.
-        if (menu) {
+        // The "+" menu: camera, photo, file. It slides in; Plan / Build is not shown while it is open.
+        AnimatedVisibility(
+            visible = menu,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                MenuChip("Camera", Ic.Camera) {
+                    menu = false
+                    // No camera available from here: fall back to the gallery.
+                    if (!SystemPicker.camera(context) && !SystemPicker.pick(context, "image/*")) onPick("photos")
+                }
                 MenuChip("Photo", Ic.Image) {
                     menu = false
                     // Android's own gallery first; the plugin's own browser only if that cannot open.
@@ -693,11 +724,45 @@ private fun InputBar(onPick: (String) -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .clip(shape)
                 .background(cs.surface)
                 .border(1.dp, cs.outlineVariant, shape)
+                // Drag the bar up a little to show Plan / Build, drag it down to hide them again.
+                .pointerInput(menu) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onVerticalDrag = { change, dy ->
+                            dragged += dy
+                            if (!menu) {
+                                if (dragged < -dragStep) {
+                                    modeOpen = true
+                                    dragged = 0f
+                                } else if (dragged > dragStep) {
+                                    modeOpen = false
+                                    dragged = 0f
+                                }
+                            }
+                            change.consume()
+                        },
+                    )
+                }
                 .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
         ) {
+            // A thin grip: a hint that the bar can be pulled up.
+            Box(
+                modifier = Modifier.fillMaxWidth().height(14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(30.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(cs.outlineVariant),
+                )
+            }
             // Files and photos waiting to be sent with the next message.
             if (Attachments.items.isNotEmpty()) {
                 Row(
@@ -732,10 +797,18 @@ private fun InputBar(onPick: (String) -> Unit) {
             TextField(
                 value = text,
                 onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 enabled = AcpChat.ready,
                 textStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-                placeholder = { Text(if (AcpChat.ready) "Message the agent" else "Starting the agent ...") },
+                placeholder = {
+                    Text(
+                        when {
+                            !AcpChat.ready -> "Starting the agent ..."
+                            AcpChat.mode == "plan" -> "Plan mode: message the agent"
+                            else -> "Message the agent"
+                        },
+                    )
+                },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -749,36 +822,42 @@ private fun InputBar(onPick: (String) -> Unit) {
                 maxLines = 6,
             )
 
-            // The model and how hard it thinks: their own row, so nothing is cut off on a narrow phone.
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ModelPill()
-                EffortPill()
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // "+": photo, file, model.
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, cs.outline, CircleShape)
-                        .clickable { menu = !menu },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Ico(if (menu) Ic.Close else Ic.Add, cs.onSurface, 20.dp)
+                // "+", the model and the thinking level appear only once the bar is tapped.
+                Box(modifier = Modifier.weight(1f)) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = expanded,
+                        enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
+                        exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
+                    ) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val turn by animateFloatAsState(if (menu) 45f else 0f, label = "plus")
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, cs.outline, CircleShape)
+                                    .clickable {
+                                        menu = !menu
+                                        if (menu) modeOpen = false
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(modifier = Modifier.rotate(turn)) { Ico(Ic.Add, cs.onSurface, 20.dp) }
+                            }
+                            ModelPill()
+                            EffortPill()
+                        }
+                    }
                 }
-
-                ModeSwitch()
-
-                Spacer(Modifier.weight(1f))
 
                 if (AcpChat.busy) {
                     CircleButton(Ic.Stop, "Stop reply", cs.onSurface, cs.surface, enabled = true) { AcpChat.cancel() }
@@ -792,6 +871,17 @@ private fun InputBar(onPick: (String) -> Unit) {
                         menu = false
                     }
                 }
+            }
+        }
+
+        // Pulling the bar up reveals Plan / Build underneath it; the bar moves up with it.
+        AnimatedVisibility(
+            visible = modeOpen && !menu,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ModeSwitch()
             }
         }
     }
@@ -819,7 +909,7 @@ private fun SelectorPill(label: String, icon: ImageVector?, enabled: Boolean, on
             color = cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 180.dp),
+            modifier = Modifier.widthIn(max = 110.dp),
         )
         Ico(Ic.ArrowDown, muted(), 16.dp)
     }
@@ -992,10 +1082,11 @@ private fun ModeSwitch() {
 private fun ModeChip(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
+    val bg by animateColorAsState(if (selected) cs.surface else Color.Transparent, label = "mode")
     Row(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) cs.surface else Color.Transparent)
+            .background(bg)
             .then(if (selected) Modifier.border(1.dp, cs.outlineVariant, shape) else Modifier)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp)

@@ -1,8 +1,11 @@
 package com.shubh.cliagents
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
@@ -42,7 +45,42 @@ internal object SystemPicker {
         }
     }
 
-    private fun copyAndAttach(ctx: Context, uri: Uri, onPicked: ((File) -> Unit)?) {
+    /**
+     * Takes a photo with the phone's camera app and attaches it. The camera writes into a new entry of the gallery
+     * (needs no permission on Android 10+), the picture is copied to the cache, and the gallery entry is removed again.
+     * Returns false when the camera cannot be opened from here.
+     */
+    fun camera(ctx: Context): Boolean {
+        val act = activityOf(ctx) ?: return false
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "camera_" + System.currentTimeMillis() + ".jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CLI Agents")
+            }
+            val target = act.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            val key = "cli-agents-camera-" + System.nanoTime()
+            var launcher: ActivityResultLauncher<Uri>? = null
+            launcher = act.activityResultRegistry.register(key, ActivityResultContracts.TakePicture()) { saved ->
+                launcher?.unregister()
+                if (saved) {
+                    copyAndAttach(act, target, null, deleteAfter = true)
+                } else {
+                    try {
+                        act.contentResolver.delete(target, null, null)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            launcher.launch(target)
+            true
+        } catch (e: Throwable) {
+            Runner.append("[attach] Camera failed: ${e.message ?: e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun copyAndAttach(ctx: Context, uri: Uri, onPicked: ((File) -> Unit)?, deleteAfter: Boolean = false) {
         Thread({
             try {
                 val name = displayName(ctx, uri)
@@ -56,6 +94,12 @@ internal object SystemPicker {
                 if (named.exists()) named.delete()
                 target.renameTo(named)
                 val picked = if (named.exists()) named else target
+                if (deleteAfter) {
+                    try {
+                        ctx.contentResolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                }
                 if (onPicked != null) onPicked(picked) else Attachments.add(picked)
             } catch (e: Exception) {
                 Runner.append("[attach] Could not read the chosen file: ${e.message ?: e.javaClass.simpleName}")
