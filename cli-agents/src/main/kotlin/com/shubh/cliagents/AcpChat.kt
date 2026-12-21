@@ -425,6 +425,13 @@ object AcpChat {
         }, "cli-agents-send").apply { isDaemon = true }.start()
     }
 
+    /** The Agents team page puts its final summary into the open chat (and saves it with the chat). */
+    fun postSummary(text: String) {
+        if (text.isBlank()) return
+        addMessage("agent", text.trim())
+        persist()
+    }
+
     fun cancel() {
         val sid = sessionId ?: return
         write(JSONObject().put("jsonrpc", "2.0").put("method", "session/cancel").put("params", JSONObject().put("sessionId", sid)))
@@ -723,6 +730,9 @@ object AcpChat {
     private fun handleNotification(msg: JSONObject) {
         if (msg.optString("method") != "session/update") return
         val update = msg.optJSONObject("params")?.optJSONObject("update") ?: return
+        val updateKind = update.optString("sessionUpdate")
+        // The agent works inside Ubuntu: when it may have changed files, the IDE has to be told to look at the disk again.
+        if (updateKind == "tool_call" || updateKind == "tool_call_update") IdeBridge.noteToolUpdate(update)
         synchronized(lock) {
             when (update.optString("sessionUpdate")) {
                 "agent_message_chunk" -> appendChunk("agent", chunkText(update))

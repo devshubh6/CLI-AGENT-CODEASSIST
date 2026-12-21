@@ -580,6 +580,79 @@ object Setup {
         """.trimIndent(),
     )
 
+    /**
+     * Installs Sculta (github.com/wrong-nebula/sculta): a small pure-Rust 3D modeling engine made for AI agents
+     * (a short script language, watertight meshes, GLB/OBJ/STL export, previews without a GPU). The Asset Maker of
+     * the Agents team uses it to make 3D models when no ready one can be downloaded.
+     *
+     * First the official install script (a static binary of v0.4.x, into ~/.local/bin); if that does not work on this
+     * phone, the WebAssembly build from npm (it runs on the Node.js of Ubuntu and has the same `sculta` command).
+     * Sculta is GPL-3.0: it is only downloaded and run as a separate program, never bundled into this plugin.
+     */
+    fun installSculta() = runScript(
+        "Sculta",
+        """
+        set -e
+        $aptPreamble
+
+        if ! command -v curl >/dev/null 2>&1; then
+          echo "Installing curl ..."
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+        fi
+
+        echo "Installing the Sculta binary ..."
+        if curl -fsSL --retry 3 --connect-timeout 20 https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.sh | sh; then
+          ln -sf /root/.local/bin/sculta /usr/local/bin/sculta 2>/dev/null || true
+          ln -sf /root/.local/bin/sculta-mcp /usr/local/bin/sculta-mcp 2>/dev/null || true
+        fi
+
+        if ! sculta --version >/dev/null 2>&1; then
+          echo "The binary does not run here. Using the WebAssembly build from npm ..."
+          if ! node -v >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends libatomic1
+          fi
+          npm install -g sculta-3d@0.4.7
+        fi
+        sculta --version
+        """.trimIndent(),
+        verb = "Installing",
+        doneText = "installed",
+    )
+
+    /**
+     * Settings > Reset OpenCode: removes the OpenCode CLI and its caches, then downloads and installs it again.
+     * Chats are NOT touched: the plugin keeps them itself (see History), not OpenCode. The login and the model
+     * choice (OpenCode's config and auth files) stay too, so nothing has to be set up again.
+     */
+    fun resetOpenCode() = runScript(
+        "OpenCode",
+        """
+        set -e
+        $aptPreamble
+
+        if ! node -v >/dev/null 2>&1; then
+          echo "Node.js cannot start yet. Installing libatomic1 ..."
+          apt-get update
+          apt-get install -y --no-install-recommends libatomic1
+        fi
+        node -v
+
+        echo "Removing OpenCode ..."
+        npm uninstall -g opencode-ai || true
+        rm -rf /usr/local/lib/node_modules/opencode-ai /usr/local/bin/opencode 2>/dev/null || true
+        rm -rf /root/.cache/opencode 2>/dev/null || true
+        npm cache clean --force || true
+
+        echo "Downloading OpenCode again ..."
+        npm install -g opencode-ai
+        opencode --version
+        """.trimIndent(),
+        verb = "Resetting",
+        doneText = "deleted and installed again",
+    )
+
     /** Quick repair when dpkg/apt is stuck after a failed install. */
     fun repairDpkg() = runScript(
         "Repair",

@@ -45,6 +45,9 @@ object Runner {
     /** Setup and debug output shown in the Setup tab. */
     val log = mutableStateListOf<String>()
 
+    /** How many PRoot processes started by [start] are still running. */
+    private val live = java.util.concurrent.atomic.AtomicInteger(0)
+
     fun append(line: String) {
         synchronized(log) {
             log.add(line)
@@ -102,9 +105,12 @@ object Runner {
         val tmp = File(dataDir, "proot-tmp")
         try {
             if (tmp.exists()) {
-                // clean stale proot-* files that can confuse later runs
-                tmp.listFiles()?.forEach { f ->
-                    if (f.name.startsWith("proot-")) f.delete()
+                // clean stale proot-* files that can confuse later runs; but not while another PRoot process of ours
+                // (the team of agents starts several) is running: it still uses its own files in this folder
+                if (live.get() == 0) {
+                    tmp.listFiles()?.forEach { f ->
+                        if (f.name.startsWith("proot-")) f.delete()
+                    }
                 }
             } else {
                 tmp.mkdirs()
@@ -183,6 +189,7 @@ object Runner {
         }
 
         val handle = RunHandle(p)
+        live.incrementAndGet()
         val outThread = pump(p.inputStream, "cli-agents-stdout") { listener.onOutput(it) }
         val errThread = if (mergeStderr) null else pump(p.errorStream, "cli-agents-stderr") { listener.onError(it) }
         val waiter = Thread({
@@ -191,6 +198,7 @@ object Runner {
             } catch (_: Exception) {
                 -1
             }
+            live.decrementAndGet()
             outThread.join(2000)
             errThread?.join(2000)
             listener.onExit(code)

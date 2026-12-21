@@ -90,6 +90,7 @@ internal fun ChatScreen(
     onOpenSetup: () -> Unit,
     onOpenSettings: () -> Unit,
     onStartAgent: () -> Unit,
+    onOpenAgents: () -> Unit,
     modifier: Modifier,
 ) {
     // Which panel replaces the conversation: "" (none), history, tokens, photos, files, models.
@@ -123,7 +124,7 @@ internal fun ChatScreen(
         }
         // Sticky permission card: always above the input, scrollable if the detail is long.
         PermissionCard()
-        if (pane == "") InputBar(onPick = { pane = it })
+        if (pane == "") InputBar(onPick = { pane = it }, onOpenAgents = onOpenAgents)
     }
 }
 
@@ -217,15 +218,35 @@ private fun MessagesPane(onOpenSetup: () -> Unit, modifier: Modifier) {
 
     // Follow the newest text, unless the user scrolled up to read something.
     var stick by remember { mutableStateOf(true) }
+    // While a chat is being opened the list is still measuring (message heights are only known when they are laid out), so
+    // "am I at the bottom?" is not true yet: do not let it switch following off.
+    var pinning by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    val showJump by remember { derivedStateOf { listState.canScrollForward && !stick } }
+    val showJump by remember { derivedStateOf { listState.canScrollForward && !stick && !pinning } }
     LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) stick = !listState.canScrollForward
+        if (!listState.isScrollInProgress && !pinning) stick = !listState.canScrollForward
+    }
+    // A chat was opened (or another one chosen from the history): go to its end, and keep going until the list has settled.
+    LaunchedEffect(AcpChat.chatId, snapshot.isNotEmpty()) {
+        if (!snapshot.isNotEmpty()) return@LaunchedEffect
+        pinning = true
+        stick = true
+        var settled = 0
+        var tries = 0
+        while (tries < 40 && settled < 3) {
+            val n = AcpChat.messages.size
+            if (n > 0) listState.scrollToItem(n)
+            delay(50)
+            if (!listState.canScrollForward) settled++ else settled = 0
+            tries++
+        }
+        pinning = false
+        stick = true
     }
     val lastLength = snapshot.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(snapshot.size, lastLength) {
         // The last item is a 1 dp spacer, so scrolling to it shows the very bottom.
-        if (stick && snapshot.isNotEmpty()) listState.scrollToItem(snapshot.size)
+        if (stick && !pinning && snapshot.isNotEmpty()) listState.scrollToItem(snapshot.size)
     }
 
     Box(modifier = modifier) {
@@ -369,7 +390,7 @@ private val headingRe = Regex("^(#{1,6})\\s+(.*)$")
 private val bulletRe = Regex("^(\\s*)[-*+]\\s+(.*)$")
 
 /** Small markdown renderer for chat: headings, bullets, **bold**, *italic* and `code`. No markers are shown. */
-private fun renderMarkdown(src: String): AnnotatedString = buildAnnotatedString {
+internal fun renderMarkdown(src: String): AnnotatedString = buildAnnotatedString {
     val lines = src.trim('\n').split("\n")
     lines.forEachIndexed { idx, raw ->
         var line = raw
@@ -661,7 +682,7 @@ private fun PermissionCard() {
 // ---- Composer -----------------------------------------------------------------------------------
 
 @Composable
-private fun InputBar(onPick: (String) -> Unit) {
+private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var text by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -880,10 +901,35 @@ private fun InputBar(onPick: (String) -> Unit) {
             enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
             exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
                 ModeSwitch()
+                AgentsButton(onOpenAgents)
             }
         }
+    }
+}
+
+/** Opens the Agents page (a team of agents that builds a whole app). A dot shows while the team is working. */
+@Composable
+private fun AgentsButton(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(cs.surfaceVariant)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Ico(Ic.Agents, cs.primary, 16.dp)
+        Text("Agents", fontSize = 13.sp, color = cs.onSurface, maxLines = 1)
+        if (Swarm.running) Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(WarnOrange))
     }
 }
 

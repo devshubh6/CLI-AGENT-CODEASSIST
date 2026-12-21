@@ -82,6 +82,8 @@ CodeAssist process (plugin classloader)
 | `.../History.kt` | Saves each project's chat to `<dataDir>/history/<sha1-of-path>.json` (system notes are not saved); `contextFor` builds the short summary sent with the first message of a restored chat (the agent itself has no memory of old sessions) |
 | `.../AgentConfig.kt` | "Ask before editing files or running commands" switch (default ON). Writes the `permission` block (`edit`, `bash`, `webfetch` = `ask`) into OpenCode's global config `<rootfs>/root/.config/opencode/opencode.json`; leaves a `permission` block the user wrote himself alone |
 | `.../CliAgentsUiPlugin.kt` | UI facet: tool window, Chat tab, Setup tab |
+| `.../Swarm.kt` | "Agents" team: `SwarmAgent` (own OpenCode process + ACP session, allows permission asks itself) and `Swarm` (Architect plans → 5 helpers UI/Backend/Data/Research & Assets/Integration work in parallel → Verifier runs `sh /logs/build.sh` → errors go back to helpers, max 3 rounds → Architect summary into the chat). Notes between agents live in `/logs/swarm/`. Built, NOT yet tried on the phone |
+| `.../SwarmScreen.kt` | The Agents page: goal box, live cards per agent, build result, summary. Opened from the button next to Plan / Build (drag the message bar up) |
 | `jniLibs/arm64-v8a/*.so` | PRoot libraries (copied from a working app) |
 
 ## 5. Plugin rules (do not break)

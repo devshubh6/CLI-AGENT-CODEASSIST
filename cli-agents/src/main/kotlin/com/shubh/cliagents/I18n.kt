@@ -124,12 +124,12 @@ object I18n {
         if (s.isEmpty()) return s
         return when (lang) {
             "en" -> s
-            "hi" -> hi[s] ?: dynamicHi(s) ?: s
-            "hinglish" -> hl[s] ?: dynamicHl(s) ?: s
+            "hi" -> hi[s] ?: I18nExtra.hi[s] ?: dynamicHi(s) ?: s
+            "hinglish" -> hl[s] ?: I18nExtra.hl[s] ?: dynamicHl(s) ?: s
             else -> {
                 val table = Languages.table(lang)
                 if (table != null) {
-                    table[s] ?: Languages.dynamic(lang, s) ?: s
+                    table[s] ?: I18nExtra.table(lang)?.get(s) ?: Languages.dynamic(lang, s) ?: s
                 } else if (learnedFor == lang) {
                     learned[s] ?: s
                 } else {
@@ -137,6 +137,26 @@ object I18n {
                 }
             }
         }
+    }
+
+    /** [tr] for a text with {0}, {1} ... in it: translates the template, then fills in [args]. */
+    fun trf(template: String, vararg args: Any): String {
+        var t = tr(template)
+        args.forEachIndexed { i, a -> t = t.replace("{$i}", a.toString()) }
+        return t
+    }
+
+    /** The language the agents of the team answer in (their texts, the summary): follows the plugin's language. */
+    fun answerLanguage(): String = when (lang) {
+        "en" -> "English"
+        "hi" -> "Hindi (Devanagari script)"
+        "hinglish" -> "Hinglish (Hindi written in Latin letters)"
+        "ar" -> "Arabic"
+        "es" -> "Spanish"
+        "pt" -> "Portuguese (Brazil)"
+        "ru" -> "Russian"
+        "zh" -> "Simplified Chinese"
+        else -> Languages.nativeName(lang) ?: appPref.ifEmpty { lang }
     }
 
     // ---- any other language: translated once by OpenCode, then saved ------------------------------------------
@@ -155,6 +175,9 @@ object I18n {
         return File(File(dir, "i18n"), code.replace(Regex("[^a-z0-9-]"), "") + ".json")
     }
 
+    /** Every English screen text that a learned language has to translate: the older ones and the team's. */
+    private val allKeys: Set<String> get() = hi.keys + I18nExtra.keys
+
     private fun parseMap(text: String): Map<String, String>? {
         val a = text.indexOf('{')
         val b = text.lastIndexOf('}')
@@ -162,11 +185,11 @@ object I18n {
         return try {
             val o = JSONObject(text.substring(a, b + 1))
             val out = HashMap<String, String>()
-            for (k in hi.keys) {
+            for (k in allKeys) {
                 val v = o.optString(k, "")
                 if (v.isNotBlank()) out[k] = v
             }
-            if (out.size >= hi.size / 2) out else null
+            if (out.size >= allKeys.size / 2) out else null
         } catch (_: Exception) {
             null
         }
@@ -190,7 +213,8 @@ object I18n {
             if (m != null) {
                 learned = m
                 learnedFor = code
-                return
+                // A saved translation from before the team texts existed lacks them: translate again, keep showing this one.
+                if (I18nExtra.keys.all { it in m }) return
             }
         }
         if (!Setup.opencodeReady) return
@@ -203,7 +227,7 @@ object I18n {
                     "Reply with ONLY one JSON object and nothing else: no code fence, no commentary. " +
                     "The keys are the English strings exactly as given, the values are the translations. " +
                     "Keep the words OpenCode, CodeAssist, Ubuntu, Node.js, Gemini CLI, Linux, Terminal, FREE and file paths unchanged. " +
-                    "Keep line breaks (\\n) and quotes. Strings: " + JSONArray(hi.keys.toList()).toString()
+                    "Keep line breaks (\\n) and quotes. Keep {0} and {1} unchanged. Strings: " + JSONArray(allKeys.toList()).toString()
                 val dir = PluginEnv.logsDir()
                 if (dir != null) {
                     dir.mkdirs()
@@ -225,7 +249,7 @@ object I18n {
                 }
                 learned = result
                 learnedFor = code
-            } else {
+            } else if (learnedFor != code) {
                 failedFor = code
             }
             learning = false

@@ -86,6 +86,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
     var showSetup by remember { mutableStateOf(false) }
     var showTerminal by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAgents by remember { mutableStateOf(false) }
     var initialized by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -192,6 +193,11 @@ private fun CliAgentsPanel(ctx: UiContext) {
                     onOpenTerminal = { showTerminal = true },
                 )
             }
+            showAgents -> SwarmScreen(
+                projectPath = projectPath,
+                onBack = { showAgents = false },
+                modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
+            )
             else -> ChatScreen(
                 projectPath = projectPath,
                 activeFile = ctx.activeFilePath,
@@ -207,6 +213,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
                         showSetup = true
                     }
                 },
+                onOpenAgents = { showAgents = true },
                 modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
             )
         }
@@ -295,6 +302,7 @@ private fun SettingsPanel(
     val agentRunning = AcpChat.active
     var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
     var showLangs by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
@@ -366,6 +374,37 @@ private fun SettingsPanel(
                 subtitle = if (Setup.opencodeReady) "Everything is installed" else "OpenCode is not installed yet",
                 enabled = true,
                 onClick = onOpenSetup,
+            )
+            SettingRow(
+                icon = Ic.Refresh,
+                title = if (confirmReset) "Tap again to reset OpenCode" else "Reset OpenCode",
+                subtitle = if (confirmReset) {
+                    "Stops the agents, deletes the CLI, downloads it again"
+                } else {
+                    "Deletes the OpenCode CLI and installs it again. Your chats are kept."
+                },
+                enabled = Setup.rootfsReady && !Setup.busy,
+                onClick = {
+                    if (!confirmReset) {
+                        confirmReset = true
+                    } else {
+                        confirmReset = false
+                        Swarm.stop()
+                        AcpChat.stop()
+                        Setup.resetOpenCode()
+                        onOpenSetup()
+                    }
+                },
+            )
+            SettingRow(
+                icon = Ic.Download,
+                title = "Install Sculta (3D models)",
+                subtitle = "Small 3D modeling engine for agents (GPL-3.0). The Asset Maker uses it to build 3D models (GLB).",
+                enabled = Setup.rootfsReady && !Setup.busy,
+                onClick = {
+                    Setup.installSculta()
+                    onOpenSetup()
+                },
             )
         }
 

@@ -162,8 +162,31 @@ internal object IdeBridge {
                 out.add(Problem(sev, msg, code, start))
             }
             analysisDiagnostics[path] = out
+            scheduleProblemsFile()
         } catch (_: Throwable) {
         }
+    }
+
+    private val problemsPending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Keeps /logs/problems.txt up to date (at most one write every 1.5 seconds) so agents can read it with `sh /logs/check.sh`. */
+    private fun scheduleProblemsFile() {
+        if (!problemsPending.compareAndSet(false, true)) return
+        Thread({
+            try {
+                Thread.sleep(1500)
+            } catch (_: InterruptedException) {
+            }
+            problemsPending.set(false)
+            try {
+                val dir = PluginEnv.logsDir() ?: return@Thread
+                val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                val head = "Problems the IDE code checker sees right now (updated $stamp). It can lag a few seconds behind " +
+                    "your edits and only knows files the IDE has analysed: an empty list does not prove that the project compiles.\n\n"
+                File(dir, "problems.txt").writeText(head + problems(projectPath), Charsets.UTF_8)
+            } catch (_: Throwable) {
+            }
+        }, "cli-agents-problems").apply { isDaemon = true }.start()
     }
 
     // ---- finding the message bus without knowing where the host keeps it ------------------------------
@@ -218,6 +241,12 @@ internal object IdeBridge {
         ).joinToString("\n") + "\n"
         try {
             File(dir, "build.sh").writeText(script, Charsets.UTF_8)
+            val check = listOf(
+                "#!/bin/sh",
+                "# Prints what the IDE's code checker (inside CodeAssist) reports right now. Fast, no build.",
+                "if [ -f /logs/problems.txt ]; then cat /logs/problems.txt; else echo 'No report yet: the IDE code checker has not reported anything.'; fi",
+            ).joinToString("\n") + "\n"
+            File(dir, "check.sh").writeText(check, Charsets.UTF_8)
         } catch (e: Exception) {
             Runner.append("[bridge] could not write build.sh: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -231,7 +260,7 @@ internal object IdeBridge {
                     val req = if (dir != null) File(dir, "build-request") else null
                     if (req != null && req.exists()) {
                         req.delete()
-                        val result = runOneBuild()
+                        val result = buildNow()
                         val tmp = File(dir, "build-result.tmp")
                         tmp.writeText(result, Charsets.UTF_8)
                         tmp.renameTo(File(dir, "build-result.txt"))
@@ -279,6 +308,183 @@ internal object IdeBridge {
             }
         }
     }
+
+    /**
+     * Looks at a tool call of an agent (edit, write, delete, move, shell command) and, when it may have changed files,
+     * schedules the IDE refresh. Called for every tool call and tool update of the chat agent and of the team's agents.
+     */
+    fun noteToolUpdate(update: org.json.JSONObject) {
+        val kind = update.optString("kind")
+        val status = update.optString("status")
+        var path: String? = null
+        val locs = update.optJSONArray("locations")
+        if (locs != null && locs.length() > 0) path = locs.optJSONObject(0)?.optString("path")
+        if (path.isNullOrEmpty()) {
+            val raw = update.optJSONObject("rawInput")
+            if (raw != null) {
+                for (k in listOf("filePath", "file_path", "path")) {
+                    val p = raw.optString(k, "")
+                    if (p.isNotEmpty()) {
+                        path = p
+                        break
+                    }
+                }
+            }
+        }
+        if (kind == "edit" || kind == "delete" || kind == "move" || kind == "execute" || status == "completed") {
+            scheduleRefresh(path?.takeIf { it.isNotEmpty() })
+        }
+    }
+
+    private val buildLock = Any()
+
+    // ---- files that an agent changed on disk (inside Ubuntu): the IDE has to look at the disk again ------------
+
+    private val refreshPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val changedPaths: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    private var refreshDiagnosed = false
+
+    /**
+     * An agent created, changed or deleted files (it works inside Ubuntu, outside the IDE, so the IDE does not see it by
+     * itself until it is restarted). Called after each tool call of an agent; the work is done once, 1.2 seconds after the
+     * last call. [path] is a file the agent touched, as the agent sees it (/workspace/...), or null when unknown.
+     */
+    fun scheduleRefresh(path: String? = null) {
+        if (path != null) changedPaths.add(path)
+        if (!refreshPending.compareAndSet(false, true)) return
+        Thread({
+            try {
+                Thread.sleep(1200)
+            } catch (_: InterruptedException) {
+            }
+            refreshPending.set(false)
+            try {
+                refreshFilesNow()
+            } catch (t: Throwable) {
+                Runner.append("[files] refresh failed: ${t.javaClass.simpleName}: ${t.message ?: ""}")
+            }
+        }, "cli-agents-files").apply { isDaemon = true }.start()
+    }
+
+    /** What the IDE could be asked to do, in order: its own refresh calls, then a file-system change event on the message bus. */
+    private fun refreshFilesNow() {
+        val paths = ArrayList<String>(changedPaths)
+        changedPaths.clear()
+        val hostRoot = projectPath?.trimEnd('/')
+        val hostPaths = paths.mapNotNull { p ->
+            val s = p.trim()
+            when {
+                hostRoot != null && s.startsWith("/workspace") -> hostRoot + s.removePrefix("/workspace")
+                hostRoot != null && !s.startsWith("/") -> "$hostRoot/${s.removePrefix("./")}"
+                else -> s
+            }
+        }.distinct()
+
+        val targets = listOfNotNull(uiCtx, registration, control)
+        val names = setOf(
+            "refreshFileTree", "refreshFiles", "refreshProject", "refreshProjectFiles", "refreshFileSystem",
+            "syncFileSystem", "syncFiles", "rescanFiles", "reloadFiles", "invalidateFileTree", "refreshTree",
+        )
+        var called = 0
+        val seen = ArrayList<String>()
+        for (t in targets) {
+            for (m in t.javaClass.methods) {
+                val n = m.name.lowercase()
+                if (!refreshDiagnosed && (n.contains("refresh") || n.contains("sync") || n.contains("vfs") || n.contains("filesystem"))) {
+                    seen.add(t.javaClass.simpleName + "." + m.name + "/" + m.parameterCount)
+                }
+                if (m.name in names && m.parameterCount == 0) {
+                    try {
+                        m.invoke(t)
+                        called++
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        val published = publishFileEvents(hostPaths)
+        if (!refreshDiagnosed) {
+            refreshDiagnosed = true
+            Runner.append("[files] IDE refresh: ${called} direct call(s), vfs event published=$published")
+            if (called == 0 && !published) {
+                Runner.append("[files] no way found yet to make the IDE re-read the disk. Methods that look related: " + seen.take(30).joinToString(", ").ifEmpty { "(none)" })
+            }
+        }
+    }
+
+    /**
+     * Tells the IDE, over its message bus, that files were created or changed on disk: the same event the IDE's own file
+     * operations publish, and the one its workspace reaction (re-index, file tree) listens to. The classes are reached by
+     * reflection because the published API jar does not contain them; every step is allowed to fail.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun publishFileEvents(hostPaths: List<String>): Boolean {
+        if (hostPaths.isEmpty()) return false
+        val bus = findOfType(listOf(uiCtx, registration), MessageBus::class.java) ?: return false
+        try {
+            var topicsClass: Class<*>? = null
+            for (pkg in listOf("dev.ide.vfs", "dev.ide.platform", "dev.ide.core", "dev.ide.model")) {
+                try {
+                    topicsClass = Class.forName("$pkg.VfsTopics")
+                    break
+                } catch (_: Throwable) {
+                }
+            }
+            val tc = topicsClass ?: return false
+            val inst = tc.getField("INSTANCE").get(null)
+            val topic = tc.getMethod("getCHANGES").invoke(inst) as Topic<Any>
+            val publisherMethod = bus.javaClass.methods.firstOrNull {
+                (it.name == "syncPublisher" || it.name == "publisher") && it.parameterCount == 1
+            } ?: return false
+            val publisher = publisherMethod.invoke(bus, topic) ?: return false
+            var sent = false
+            for (m in publisher.javaClass.methods) {
+                if (m.declaringClass == Any::class.java || m.parameterCount != 1) continue
+                val argType = m.parameterTypes[0]
+                for (path in hostPaths) {
+                    val event = buildVfsEvent(path, argType) ?: continue
+                    try {
+                        m.invoke(publisher, event)
+                        sent = true
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            return sent
+        } catch (_: Throwable) {
+            return false
+        }
+    }
+
+    /** A "file created" event for [path], if the event class can be found: nested in a VfsEvent type, or top-level, with a String path. */
+    private fun buildVfsEvent(path: String, listenerArg: Class<*>): Any? {
+        val bases = listOf("dev.ide.vfs.VfsEvent", "dev.ide.platform.VfsEvent", "dev.ide.vfs.VfsChange", "dev.ide.core.VfsEvent")
+        val names = ArrayList<String>()
+        for (b in bases) {
+            names.add("$b\$FileCreated")
+            names.add("$b\$FileChanged")
+        }
+        names.addAll(listOf("dev.ide.vfs.FileCreated", "dev.ide.platform.FileCreated", "dev.ide.core.FileCreated"))
+        for (n in names) {
+            try {
+                val c = Class.forName(n)
+                val ctor = c.constructors.firstOrNull { it.parameterCount == 1 && it.parameterTypes[0] == String::class.java } ?: continue
+                val ev = ctor.newInstance(path)
+                return if (List::class.java.isAssignableFrom(listenerArg)) listOf(ev) else ev
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
+    /**
+     * Builds the open project now and returns the text that /logs/build.sh would print (BUILD SUCCESSFUL or BUILD FAILED,
+     * the failure message, the errors and warnings of the IDE's code checker). The team engine calls this itself after
+     * every stage; one build at a time, whoever asks.
+     */
+    fun buildNow(): String = synchronized(buildLock) { runOneBuild() }
 
     private fun runOneBuild(): String {
         val list = candidates()
