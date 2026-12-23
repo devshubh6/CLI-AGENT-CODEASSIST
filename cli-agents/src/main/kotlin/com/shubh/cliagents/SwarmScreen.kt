@@ -89,6 +89,7 @@ internal fun SwarmScreen(projectPath: String?, onBack: () -> Unit, modifier: Mod
         ) {
             if (idle) {
                 Intro()
+                TeamRoster()
             } else {
                 GoalCard()
                 if (Swarm.summary.isNotEmpty()) SummaryCard()
@@ -232,7 +233,7 @@ private fun AgentCard(a: SwarmAgent, now: Long) {
     val seconds = if (a.startedAt > 0L) ((end - a.startedAt) / 1000L).toInt().coerceAtLeast(0) else 0
     SoftCard(modifier = Modifier.clickable { open = !open }, borderColor = if (a.status == "Working") WarnOrange else MaterialTheme.colorScheme.outlineVariant) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(color))
+            AgentAvatar(a.title)
             Column(modifier = Modifier.weight(1f)) {
                 Text(a.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(a.blurb, fontSize = 11.sp, color = muted(), maxLines = 1, overflow = TextOverflow.Ellipsis)

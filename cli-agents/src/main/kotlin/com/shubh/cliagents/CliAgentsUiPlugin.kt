@@ -87,6 +87,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
     var showTerminal by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAgents by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     var initialized by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -139,12 +140,13 @@ private fun CliAgentsPanel(ctx: UiContext) {
     val forceSetup = !Setup.opencodeReady
     val setupOpen = forceSetup || showSetup
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // The chat has its own top bar (like the Claude app); Settings and Setup use this one.
-        if (showSettings || setupOpen) {
+        // The chat has its own top bar (like the Claude app); Setup uses this one.
+        if (setupOpen && !showSettings) {
             Header(
                 settingsOpen = showSettings,
                 onToggleSettings = {
@@ -214,6 +216,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
                     }
                 },
                 onOpenAgents = { showAgents = true },
+                onOpenHistory = { showHistory = true },
                 modifier = Modifier.weight(if (showTerminal) 0.5f else 1f).fillMaxWidth(),
             )
         }
@@ -224,6 +227,17 @@ private fun CliAgentsPanel(ctx: UiContext) {
                 onClose = { showTerminal = false },
             )
         }
+
+        if (!forceSetup) {
+            NavBar(selected = if (showSettings) 2 else if (showAgents) 1 else 0) { tab ->
+                showSettings = tab == 2
+                showAgents = tab == 1
+                showSetup = false
+                if (tab == 2) showTerminal = false
+            }
+        }
+    }
+    HistoryDrawer(showHistory) { showHistory = false }
     }
 }
 
@@ -440,6 +454,16 @@ private fun SettingsPanel(
                     }
                 }
             }
+        }
+
+        SettingsHeading("Credits")
+        SoftCard {
+            listOf(
+                "CLI Agents: developed by Shubham",
+                "Icons: Lucide (ISC License), lucide.dev",
+                "Glass look inspired by AndroidLiquidGlass by Kyant (Apache-2.0)",
+                "Floating bar inspired by compose-floating-tab-bar by elyesmansour (Apache-2.0)",
+            ).forEach { androidx.compose.material3.Text(it, fontSize = 12.sp, lineHeight = 18.sp) }
         }
 
         SettingsHeading("Project")

@@ -91,6 +91,7 @@ internal fun ChatScreen(
     onOpenSettings: () -> Unit,
     onStartAgent: () -> Unit,
     onOpenAgents: () -> Unit,
+    onOpenHistory: () -> Unit,
     modifier: Modifier,
 ) {
     // Which panel replaces the conversation: "" (none), history, tokens, photos, files, models.
@@ -102,7 +103,7 @@ internal fun ChatScreen(
         TopBar(
             projectPath = projectPath,
             pane = pane,
-            onToggleHistory = { pane = if (pane == "history") "" else "history" },
+            onToggleHistory = onOpenHistory,
             onToggleTokens = { pane = if (pane == "tokens") "" else "tokens" },
             onNewChat = {
                 pane = ""
@@ -194,7 +195,6 @@ private fun TopBar(
             onClick = onToggleTokens,
         )
         IconAction(Ic.Compose, "New chat", cs.onSurface, size = 38.dp, onClick = onNewChat)
-        IconAction(Ic.Settings, "Settings", muted(), size = 38.dp, onClick = onOpenSettings)
     }
 }
 
@@ -325,25 +325,47 @@ private fun EmptyState(onOpenSetup: () -> Unit, modifier: Modifier) {
 private fun MessageItem(m: ChatMessage) {
     when (m.role) {
         "user" -> UserBubble(m.text)
-        "agent" -> AgentBubble(m.text)
+        "agent" -> Collapsible(m.text, AcpChat.busy && AcpChat.messages.lastOrNull() === m) { AgentBubble(m.text) }
         "thought" -> ThoughtRow(m.text)
         "tool" -> ToolChip(m.text)
-        else -> SystemNote(m.text)
+        else -> Collapsible(m.text, false) { SystemNote(m.text) }
     }
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(message: String) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Column(
+    // Lines that name attachments are shown as cards above the bubble.
+    val (attached, rest) = message.lines().partition { it.startsWith("\uD83D\uDCCE ") }
+    val text = rest.joinToString("\n").trim()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (attached.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                attached.forEach { AttachmentCard(it.substringAfter(' '), null) }
+            }
+        }
+        var open by androidx.compose.runtime.saveable.rememberSaveable(AcpChat.chatId, message) { mutableStateOf(false) }
+        var long by remember(message) { mutableStateOf(false) }
+        if (text.isNotEmpty()) Column(
             modifier = Modifier
                 .widthIn(max = 300.dp)
+                .animateContentSize()
                 .clip(RoundedCornerShape(20.dp))
                 .background(cs.surfaceVariant)
+                .clickable(enabled = long) { open = !open }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            androidx.compose.material3.Text(text, color = cs.onSurface, fontSize = 15.sp, lineHeight = 22.sp)
+            // A long question shows its first 3 lines; a tap shows all of it, the next tap folds it again.
+            androidx.compose.material3.Text(
+                text,
+                color = cs.onSurface,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                maxLines = if (open) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!open) long = it.hasVisualOverflow },
+            )
+            if (long) Text(if (open) "Show less" else "Show more", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = muted())
         }
     }
 }
@@ -704,6 +726,7 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AcpChat.alert?.let { ErrorPopup(it) }
         if (AcpChat.busy) {
             Row(
                 modifier = Modifier.padding(start = 6.dp),
@@ -746,9 +769,7 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize()
-                .clip(shape)
-                .background(cs.surface)
-                .border(1.dp, cs.outlineVariant, shape)
+                .glass(shape)
                 // Drag the bar up a little to show Plan / Build, drag it down to hide them again.
                 .pointerInput(menu) {
                     var dragged = 0f
@@ -791,26 +812,7 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Attachments.items.toList().forEach { a ->
-                        val chip = RoundedCornerShape(16.dp)
-                        Row(
-                            modifier = Modifier
-                                .clip(chip)
-                                .background(cs.surfaceVariant)
-                                .padding(start = 10.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Ico(if (a.isImage) Ic.Image else Ic.File, cs.onSurface, 14.dp)
-                            Spacer(Modifier.size(6.dp))
-                            Text(
-                                a.name,
-                                fontSize = 12.sp,
-                                color = cs.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 160.dp),
-                            )
-                            IconAction(Ic.Close, "Remove", cs.onSurface, size = 28.dp) { Attachments.remove(a) }
-                        }
+                        AttachmentCard(a.name, a.file) { Attachments.remove(a) }
                     }
                 }
             }
@@ -907,7 +909,6 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 ModeSwitch()
-                AgentsButton(onOpenAgents)
             }
         }
     }
@@ -962,6 +963,31 @@ private fun SelectorPill(label: String, icon: ImageVector?, enabled: Boolean, on
 }
 
 /** The model OpenCode uses. Tap to open the list (free models first); picking one restarts the agent, the chat stays. */
+/** A failure of the agent, shown above the chat bar until it is closed or the next message is sent. */
+@Composable
+private fun ErrorPopup(text: String) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(shape).background(cs.surface)
+            .border(1.dp, ErrRed, shape).padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Ico(Ic.Error, ErrRed, 20.dp)
+        androidx.compose.material3.Text(
+            text,
+            modifier = Modifier.weight(1f),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = cs.onSurface,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconAction(Ic.Close, "Close", cs.onSurface, size = 32.dp) { AcpChat.dismissAlert() }
+    }
+}
+
 @Composable
 private fun ModelPill() {
     val cs = MaterialTheme.colorScheme
@@ -977,13 +1003,13 @@ private fun ModelPill() {
     val items: List<ModelItem> = if (fromAgent) {
         AcpChat.modelChoices.map { c ->
             val info = Models.find(c.value)
-            ModelItem(c.value, c.name, info?.free == true, info?.context ?: 0L)
+            ModelItem(c.value, c.name.substringAfterLast('/'), info?.free == true, info?.context ?: 0L)
         }
     } else {
         Models.list.filter { showAll || it.free || it.id == selected }.map { ModelItem(it.id, it.name, it.free, it.context) }
     }.sortedWith(compareBy({ !it.free }, { it.id }))
-    val label = items.firstOrNull { it.id == selected }?.name
-        ?: selected.substringAfter('/').ifEmpty { "Default model" }
+    val label = (items.firstOrNull { it.id == selected }?.name ?: selected)
+        .substringAfterLast('/').ifEmpty { "Default model" }
     Box {
         SelectorPill(label, Ic.Sparkle, enabled) { open = true }
         DropdownMenu(

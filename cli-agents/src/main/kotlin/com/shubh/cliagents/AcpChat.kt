@@ -189,6 +189,7 @@ object AcpChat {
                     if (stderrTail.length > 4000) stderrTail.delete(0, stderrTail.length - 4000)
                 }
                 Runner.append("[agent] ${data.trimEnd()}")
+                addLog(data)
             }
 
             override fun onExit(code: Int) {
@@ -208,8 +209,10 @@ object AcpChat {
             }
         }
 
+        // OpenCode writes its errors (model, key, network ...) only to its log file unless asked to print them.
+        val launch = if (command.startsWith("opencode")) "$command --print-logs --log-level ERROR" else command
         val h = Runner.start(
-            command = listOf("/bin/bash", "-lc", "exec $command"),
+            command = listOf("/bin/bash", "-lc", "exec $launch"),
             cwd = sessionCwd,
             bindProject = path,
             mergeStderr = false,
@@ -369,6 +372,7 @@ object AcpChat {
         val prompt: String
         synchronized(lock) {
             busy = true
+            alert = null
             val ctx = pendingContext
             pendingContext = null
             val core = if (ctx != null) {
@@ -415,10 +419,14 @@ object AcpChat {
             request("session/prompt", params) { resp ->
                 busy = false
                 if (resp.has("error")) {
-                    addMessage("system", "Prompt failed: ${errorText(resp)}")
+                    reportError(errorText(resp))
                 } else {
                     val reason = resp.optJSONObject("result")?.optString("stopReason").orEmpty()
                     if (reason.isNotEmpty() && reason != "end_turn") addMessage("system", "Stopped: $reason")
+                    val answered = synchronized(lock) {
+                        messages.drop(messages.indexOfLast { it.role == "user" } + 1).any { it.role != "thought" }
+                    }
+                    if (!answered && alert == null) reportError("The agent sent no reply. Try another model.")
                 }
                 persist()
             }
@@ -707,12 +715,14 @@ object AcpChat {
         if (line.isEmpty()) return
         if (!line.startsWith("{")) {
             Runner.append("[agent] $line")
+            addLog(line + "\n")
             return
         }
         val msg = try {
             JSONObject(line)
         } catch (e: Exception) {
             Runner.append("[agent] $line")
+            addLog(line + "\n")
             return
         }
         val hasMethod = msg.has("method")
@@ -826,8 +836,54 @@ object AcpChat {
         }
     }
 
+    /** Picks real failures out of what the agent printed and shows them in the pop-up above the chat bar. */
+    private fun addLog(data: String) {
+        val clean = data.replace(Regex("\u001B\\[[0-9;?]*[A-Za-z]"), "")
+        for (line in clean.lines()) {
+            // "agent=title" is the background call that only names the chat: the reply itself is not affected.
+            if (line.contains("agent=title")) continue
+            if (!line.contains("level=ERROR") && !line.startsWith("Error", ignoreCase = true)) continue
+            val reason = line.substringAfter("error.error=\"", "")
+                .ifEmpty { line.substringAfter("message=", line) }
+                .substringAfter("Last error: ")
+                .substringBefore("http")
+                .trim(' ', '"', '(', ':', ';')
+            reportError(reason)
+        }
+    }
+
+    /** The error shown in the pop-up; null when there is none. */
+    var alert by mutableStateOf<String?>(null)
+        private set
+
+    fun dismissAlert() {
+        alert = null
+    }
+
+    private fun reportError(text: String) {
+        if (text.isNotBlank()) alert = text.take(300)
+    }
+
+    /** The error text a failed tool call carries, if any. */
+    private fun toolError(update: JSONObject): String {
+        val out = StringBuilder()
+        val arr = update.optJSONArray("content")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val text = arr.optJSONObject(i)?.optJSONObject("content")?.optString("text").orEmpty()
+                if (text.isNotEmpty()) out.appendLine(text)
+            }
+        }
+        if (out.length == 0) out.append(update.opt("rawOutput")?.toString().orEmpty())
+        return out.toString().trim().take(1500)
+    }
+
     private fun errorText(resp: JSONObject): String {
         val e = resp.optJSONObject("error") ?: return "unknown error"
-        return "${e.optString("message")} (code ${e.optInt("code")})"
+        val data = e.opt("data")?.toString().orEmpty().take(1500)
+        val extra = if (data.isEmpty()) "" else "\n$data"
+        return "${e.optString("message")} (code ${e.optInt("code")})$extra"
     }
+
+
 }

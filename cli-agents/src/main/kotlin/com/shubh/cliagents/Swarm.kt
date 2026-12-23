@@ -83,6 +83,12 @@ object Swarm {
 
     private class Role(val key: String, val title: String, val blurb: String, val brief: String, val knowledge: List<String>)
 
+    /** Name and job of everyone in the team, for the Agents page. */
+    fun roster(): List<Pair<String, String>> =
+        listOf("Architect" to "Plans the work, splits it, writes the summary") +
+            roles.map { it.title to it.blurb } +
+            ("Verifier" to "Checks the finished project against the checklist")
+
     private val roles = listOf(
         Role(
             "integration", "Integration", "Manifest, module.toml, dependencies, wiring",

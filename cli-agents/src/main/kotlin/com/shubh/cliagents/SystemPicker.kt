@@ -115,7 +115,13 @@ internal object SystemPicker {
             }
         } catch (_: Exception) {
         }
-        val raw = name ?: uri.lastPathSegment ?: "file"
-        return raw.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+        // Some file apps give no name: build one, with the extension that fits the file's type.
+        var raw = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        if (!raw.contains('.')) {
+            val type = ctx.contentResolver.getType(uri)
+            val ext = type?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            if (ext != null) raw = "$raw.$ext"
+        }
+        return raw.replace(Regex("[^\\p{L}\\p{M}\\p{N}._ -]"), "_")
     }
 }
