@@ -1,5 +1,17 @@
 package com.shubh.cliagents
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,23 +45,65 @@ import androidx.compose.ui.unit.sp
 
 /** Bottom bar like the Claude app. [selected]: 0 Chat, 1 Agents, 2 Settings. */
 @Composable
-internal fun NavBar(selected: Int, onSelect: (Int) -> Unit) {
+internal fun NavBar(backdrop: com.kyant.backdrop.Backdrop, selected: Int, onSelect: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(32.dp)
     val items = listOf("Chat" to Ic.Chat, "Agents" to Ic.Sparkle, "Settings" to Ic.Settings)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).glass(shape).padding(4.dp),
+    val current by androidx.compose.runtime.rememberUpdatedState(selected)
+    val select by androidx.compose.runtime.rememberUpdatedState(onSelect)
+    // Where the finger holds the lens while swiping; null when it rests on the selected tab.
+    var drag by remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
+    var tabPx by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    val x by animateFloatAsState(drag ?: (selected * tabPx))
+    val scale by animateFloatAsState(if (drag != null) 1.1f else 1f)
+    val shown = if (drag != null) (x / tabPx).roundToInt() else selected
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).liquidGlass(backdrop, shape).padding(4.dp)
+            .onSizeChanged { tabPx = it.width / 3f }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = current * tabPx },
+                    onDragEnd = {
+                        val target = drag?.let { (it / tabPx).roundToInt() }
+                        drag = null
+                        if (target != null && target != current) select(target)
+                    },
+                    onDragCancel = { drag = null },
+                ) { change, amount ->
+                    change.consume()
+                    drag = ((drag ?: 0f) + amount).coerceIn(0f, 2 * tabPx)
+                }
+            },
     ) {
-        items.forEachIndexed { i, (label, icon) ->
-            val on = i == selected
-            Column(
-                modifier = Modifier.weight(1f).clip(shape)
-                    .background(if (on) cs.surfaceVariant else Color.Transparent)
-                    .clickable { onSelect(i) }.padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Ico(icon, if (on) cs.primary else cs.onSurface, 22.dp)
-                Text(label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+        Box(Modifier.matchParentSize()) {
+            Box(
+                Modifier.offset { IntOffset(x.roundToInt(), 0) }.fillMaxWidth(1f / 3f).fillMaxHeight()
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(shape).background(cs.surface.copy(alpha = 0.6f))
+                    .border(1.dp, Color.White.copy(alpha = 0.8f), shape),
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            items.forEachIndexed { i, (label, icon) ->
+                val on = i == shown
+                // Only the tab under the lens shows its name, stands a little raised and is sharp.
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .clickable(interactionSource = null, indication = null) { onSelect(i) }
+                        .padding(vertical = 6.dp)
+                        .graphicsLayer {
+                            translationY = if (on) -2.dp.toPx() else 6.dp.toPx()
+                            scaleX = if (on) 1.08f else 0.95f
+                            scaleY = scaleX
+                        }
+                        .then(if (on) Modifier else Modifier.blur(1.dp).alpha(0.65f)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Ico(icon, if (on) cs.primary else cs.onSurface, 22.dp)
+                    Box(Modifier.alpha(if (on) 1f else 0f)) {
+                        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
@@ -70,7 +124,7 @@ internal fun HistoryDrawer(open: Boolean, onClose: () -> Unit) {
         ) {
             Column(
                 modifier = Modifier.fillMaxHeight().fillMaxWidth(0.84f)
-                    .background(cs.background)
+                    .glass(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
                     .pointerInput(Unit) { detectTapGestures { } }
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

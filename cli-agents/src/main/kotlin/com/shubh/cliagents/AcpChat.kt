@@ -861,7 +861,12 @@ object AcpChat {
     }
 
     private fun reportError(text: String) {
-        if (text.isNotBlank()) alert = text.take(300)
+        if (text.isBlank()) return
+        alert = if (text.contains("usage limit", ignoreCase = true)) {
+            "OpenCode's free limit is used up. Stop, then wait for it to reset or use a provider with your own API key."
+        } else {
+            text.take(300)
+        }
     }
 
     /** The error text a failed tool call carries, if any. */

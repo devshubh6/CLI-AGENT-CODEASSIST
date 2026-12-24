@@ -1,5 +1,6 @@
 package com.shubh.cliagents
 
+import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -141,6 +142,9 @@ private fun CliAgentsPanel(ctx: UiContext) {
     val setupOpen = forceSetup || showSetup
 
     Box(modifier = Modifier.fillMaxSize()) {
+    val glassBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    GlassWallpaper(Modifier.matchParentSize().then(Modifier.layerBackdrop(glassBackdrop)))
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides glassBackdrop) {
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -229,7 +233,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
         }
 
         if (!forceSetup) {
-            NavBar(selected = if (showSettings) 2 else if (showAgents) 1 else 0) { tab ->
+            NavBar(glassBackdrop, selected = if (showSettings) 2 else if (showAgents) 1 else 0) { tab ->
                 showSettings = tab == 2
                 showAgents = tab == 1
                 showSetup = false
@@ -238,6 +242,7 @@ private fun CliAgentsPanel(ctx: UiContext) {
         }
     }
     HistoryDrawer(showHistory) { showHistory = false }
+    }
     }
 }
 
@@ -315,7 +320,8 @@ private fun SettingsPanel(
     val copier = rememberCopier()
     val agentRunning = AcpChat.active
     var ask by remember { mutableStateOf(AgentConfig.askBeforeActing()) }
-    var showLangs by remember { mutableStateOf(false) }
+    var showLangs by remember { mutableStateOf(true) }
+    var page by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
 
     Column(
@@ -327,11 +333,33 @@ private fun SettingsPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Settings", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            if (page.isNotEmpty()) {
+                IconAction(Ic.Back, "Back", MaterialTheme.colorScheme.onSurface, size = 38.dp) {
+                    page = ""
+                    confirmReset = false
+                }
+            }
+            Text(page.ifEmpty { "Settings" }, fontFamily = ClaudeSerif, fontWeight = FontWeight.Medium, fontSize = 22.sp, modifier = Modifier.weight(1f))
             IconAction(Ic.Close, "Close settings", muted(), size = 38.dp, onClick = onClose)
         }
 
-        SettingsHeading("Agent")
+        // The home page: one row per section, grouped. Each row opens its own page.
+        if (page.isEmpty()) {
+            SettingsHeading("Assistant")
+            SoftCard {
+                SettingRow(Ic.Lock, "Agent", "Permissions, restart, stop", true) { page = "Agent" }
+                SettingRow(Ic.Bulb, "Skills", "What the agent knows how to do", true) { page = "Skills" }
+                SettingRow(Ic.Chat, "Chat", "Copy the conversation", true) { page = "Chat" }
+            }
+            SettingsHeading("App")
+            SoftCard {
+                SettingRow(Ic.Build, "Tools", "Terminal log, setup, reset", true) { page = "Tools" }
+                SettingRow(Ic.Code, "Language", I18n.choiceLabel(), true) { page = "Language" }
+                SettingRow(Ic.Info, "About", "Credits and project", true) { page = "About" }
+            }
+        }
+
+        if (page == "Agent") {
         SoftCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SettingIcon(Ic.Lock)
@@ -365,7 +393,9 @@ private fun SettingsPanel(
             )
         }
 
-        SettingsHeading("Chat")
+        }
+
+        if (page == "Chat") {
         SoftCard {
             SettingRow(
                 icon = Ic.Copy,
@@ -376,10 +406,14 @@ private fun SettingsPanel(
             )
         }
 
-        SettingsHeading("Skills")
+        }
+
+        if (page == "Skills") {
         SkillsCard(onRestart = onRestart)
 
-        SettingsHeading("Tools")
+        }
+
+        if (page == "Tools") {
         SoftCard {
             SettingRow(icon = Ic.Terminal, title = "Terminal log", subtitle = null, enabled = true, onClick = onOpenTerminal)
             SettingRow(
@@ -422,7 +456,9 @@ private fun SettingsPanel(
             )
         }
 
-        SettingsHeading("Language")
+        }
+
+        if (page == "Language") {
         SoftCard {
             SettingRow(
                 icon = Ic.Info,
@@ -456,12 +492,15 @@ private fun SettingsPanel(
             }
         }
 
+        }
+
+        if (page == "About") {
         SettingsHeading("Credits")
         SoftCard {
             listOf(
                 "CLI Agents: developed by Shubham",
                 "Icons: Lucide (ISC License), lucide.dev",
-                "Glass look inspired by AndroidLiquidGlass by Kyant (Apache-2.0)",
+                "Liquid glass: AndroidLiquidGlass (Backdrop) by Kyant (Apache-2.0)",
                 "Floating bar inspired by compose-floating-tab-bar by elyesmansour (Apache-2.0)",
             ).forEach { androidx.compose.material3.Text(it, fontSize = 12.sp, lineHeight = 18.sp) }
         }
@@ -475,6 +514,7 @@ private fun SettingsPanel(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
         }
     }
 }

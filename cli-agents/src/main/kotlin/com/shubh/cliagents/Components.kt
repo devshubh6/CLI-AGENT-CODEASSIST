@@ -172,9 +172,8 @@ internal fun SoftCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, borderColor, shape)
+            .glass(shape)
+            .border(1.dp, borderColor.copy(alpha = 0.5f), shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,

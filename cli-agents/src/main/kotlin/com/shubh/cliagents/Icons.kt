@@ -47,6 +47,7 @@ internal object Ic {
     val Chart = lucide("chart", "M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3")
     val History = lucide("history", "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2")
     val Settings = lucide("sliders", "M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4")
+    val Back = lucide("arrow_left", "M12 19l-7-7 7-7M19 12H5")
     val Menu = lucide("menu", "M4 6h16M4 12h16M4 18h16")
     val ArrowUpward = lucide("arrow_up", "M5 12l7-7 7 7M12 19V5")
     val Compose = lucide("square_pen", "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z")

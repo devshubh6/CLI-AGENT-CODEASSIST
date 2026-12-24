@@ -1,5 +1,6 @@
 package com.shubh.cliagents
 
+import androidx.compose.foundation.layout.ime
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -712,7 +713,20 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
     var modeOpen by remember { mutableStateOf(false) }
     // "+" and the model buttons appear only once the bar is tapped (or while it holds something to send).
     var focused by remember { mutableStateOf(false) }
-    val expanded = focused || menu || text.isNotEmpty() || Attachments.items.isNotEmpty()
+    val expanded = focused || menu || openPickers > 0 || Attachments.items.isNotEmpty()
+    // When the keyboard is closed, drop the focus so the bar folds back to one thin line.
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val keyboardHeight = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density)
+    var lastHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var closing by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(keyboardHeight) {
+        // Fold as soon as the keyboard starts to go down, so both move together and nothing jumps.
+        val goingDown = keyboardHeight < lastHeight
+        if (goingDown && !closing && openPickers == 0) focusManager.clearFocus()
+        closing = goingDown
+        lastHeight = keyboardHeight
+    }
     val dragStep = with(LocalDensity.current) { 22.dp.toPx() }
     val context = LocalContext.current
 
@@ -764,11 +778,25 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
             }
         }
 
+        val sendButton: @Composable () -> Unit = {
+            if (AcpChat.busy) {
+                CircleButton(Ic.Stop, "Stop reply", cs.onSurface, cs.surface, enabled = true) { AcpChat.cancel() }
+            } else {
+                val canSend = AcpChat.ready && (text.isNotBlank() || Attachments.items.isNotEmpty())
+                CircleButton(Ic.ArrowUpward, "Send", cs.primary, Color.White, enabled = canSend) {
+                    val files = Attachments.items.toList()
+                    AcpChat.send(text, files)
+                    Attachments.clear()
+                    text = ""
+                    menu = false
+                }
+            }
+        }
+
         val shape = RoundedCornerShape(26.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize()
                 .glass(shape)
                 // Drag the bar up a little to show Plan / Build, drag it down to hide them again.
                 .pointerInput(menu) {
@@ -792,7 +820,7 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                 }
                 .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
         ) {
-            // A thin grip: a hint that the bar can be pulled up.
+            // A thin grip: a hint that the bar can be pulled up. Always there, so Plan / Build can be reached.
             Box(
                 modifier = Modifier.fillMaxWidth().height(14.dp),
                 contentAlignment = Alignment.Center,
@@ -817,10 +845,11 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                 }
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = text,
                 onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
                 enabled = AcpChat.ready,
                 textStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
                 placeholder = {
@@ -842,10 +871,12 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                     disabledIndicatorColor = Color.Transparent,
                     errorIndicatorColor = Color.Transparent,
                 ),
-                maxLines = 6,
+                maxLines = if (expanded) 6 else 1,
             )
+            if (!expanded) sendButton()
+            }
 
-            Row(
+            if (expanded) Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -882,18 +913,7 @@ private fun InputBar(onPick: (String) -> Unit, onOpenAgents: () -> Unit) {
                     }
                 }
 
-                if (AcpChat.busy) {
-                    CircleButton(Ic.Stop, "Stop reply", cs.onSurface, cs.surface, enabled = true) { AcpChat.cancel() }
-                } else {
-                    val canSend = AcpChat.ready && (text.isNotBlank() || Attachments.items.isNotEmpty())
-                    CircleButton(Ic.ArrowUpward, "Send", cs.primary, Color.White, enabled = canSend) {
-                        val files = Attachments.items.toList()
-                        AcpChat.send(text, files)
-                        Attachments.clear()
-                        text = ""
-                        menu = false
-                    }
-                }
+                sendButton()
             }
         }
 
@@ -963,13 +983,24 @@ private fun SelectorPill(label: String, icon: ImageVector?, enabled: Boolean, on
 }
 
 /** The model OpenCode uses. Tap to open the list (free models first); picking one restarts the agent, the chat stays. */
+/** How many of the bar's menus are open. Opening one closes the keyboard, so the bar must not fold then. */
+private var openPickers by androidx.compose.runtime.mutableIntStateOf(0)
+
+@Composable
+private fun HoldBarOpen(open: Boolean) {
+    androidx.compose.runtime.DisposableEffect(open) {
+        if (open) openPickers++
+        onDispose { if (open) openPickers-- }
+    }
+}
+
 /** A failure of the agent, shown above the chat bar until it is closed or the next message is sent. */
 @Composable
 private fun ErrorPopup(text: String) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().clip(shape).background(cs.surface)
+        modifier = Modifier.fillMaxWidth().glass(shape)
             .border(1.dp, ErrRed, shape).padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -992,6 +1023,7 @@ private fun ErrorPopup(text: String) {
 private fun ModelPill() {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    HoldBarOpen(open)
     var showAll by remember { mutableStateOf(false) }
     val fromAgent = AcpChat.modelChoices.isNotEmpty()
     LaunchedEffect(Unit) { Models.loadSelection() }
@@ -1087,6 +1119,7 @@ private class ModelItem(val id: String, val name: String, val free: Boolean, val
 private fun EffortPill() {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    HoldBarOpen(open)
     val choices = AcpChat.effortChoices
     if (choices.isEmpty()) return
 

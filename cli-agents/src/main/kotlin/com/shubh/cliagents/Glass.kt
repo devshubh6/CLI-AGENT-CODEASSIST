@@ -17,17 +17,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** A floating glass look: see-through body, bright top edge and a soft shadow. No live blur or refraction. */
+/** The recorded wallpaper the glass bends; null where there is none (dialogs, other screens). */
+internal val LocalGlass = androidx.compose.runtime.staticCompositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
+
+/** Liquid glass when there is a wallpaper behind, else a plain see-through card. */
 @Composable
 internal fun Modifier.glass(shape: Shape): Modifier {
     val cs = MaterialTheme.colorScheme
+    val backdrop = LocalGlass.current
+    if (backdrop != null && shape is androidx.compose.foundation.shape.CornerBasedShape) {
+        return liquidGlass(backdrop, shape)
+    }
     return this
-        .shadow(8.dp, shape, clip = false)
         .clip(shape)
-        // Solid base first, so the shadow does not show through the see-through layer.
-        .background(cs.background)
-        .background(Brush.verticalGradient(listOf(cs.surface.copy(alpha = 0.95f), cs.surfaceVariant.copy(alpha = 0.55f))))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.8f), cs.outlineVariant)), shape)
+        .background(cs.surface)
+        .border(1.dp, cs.outlineVariant, shape)
 }
 
 /** Outline icons from Lucide (https://lucide.dev, ISC license). Tinted by the caller. */

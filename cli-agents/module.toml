@@ -44,7 +44,7 @@ java = ["src/test/java", "src/test/kotlin"]
 resources = ["src/test/resources"]
 
 [dependencies]
-implementation = ["kotlin-stdlib", "org.apache.commons:commons-compress:1.26.2"]
+implementation = ["kotlin-stdlib", "org.apache.commons:commons-compress:1.26.2", "io.github.kyant0:backdrop:1.0.6"]
 compileOnly = ["io.github.tyron12233:plugin-api:3.4.0", "io.github.tyron12233:plugin-ui-api:3.4.0", "androidx.compose.runtime:runtime:1.11.2", "androidx.compose.foundation:foundation:1.11.2", "androidx.compose.material3:material3:1.4.0", "androidx.activity:activity:1.13.0", "io.github.tyron12233:build-api:3.4.0", "androidx.compose.ui:ui:1.11.2"]
 
 [android]
