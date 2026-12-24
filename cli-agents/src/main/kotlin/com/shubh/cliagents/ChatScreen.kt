@@ -1048,6 +1048,8 @@ private fun ModelPill() {
             expanded = open,
             onDismissRequest = { open = false },
             modifier = Modifier.widthIn(min = 260.dp, max = 320.dp).heightIn(max = 420.dp),
+            // Not focusable: the keyboard and the bar stay as they are while the menu is open.
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
         ) {
             Text(
                 "Model",
@@ -1132,6 +1134,7 @@ private fun EffortPill() {
             expanded = open,
             onDismissRequest = { open = false },
             modifier = Modifier.widthIn(min = 200.dp),
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
         ) {
             Text(
                 "Thinking effort",

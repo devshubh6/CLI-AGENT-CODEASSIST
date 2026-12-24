@@ -87,20 +87,23 @@ internal fun NavBar(backdrop: com.kyant.backdrop.Backdrop, selected: Int, onSele
             items.forEachIndexed { i, (label, icon) ->
                 val on = i == shown
                 // Only the tab under the lens shows its name, stands a little raised and is sharp.
+                // The tab the lens reaches rises and sharpens gradually, the one it leaves settles back.
+                val lift by animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(320))
                 Column(
                     modifier = Modifier.weight(1f)
                         .clickable(interactionSource = null, indication = null) { onSelect(i) }
                         .padding(vertical = 6.dp)
                         .graphicsLayer {
-                            translationY = if (on) -2.dp.toPx() else 6.dp.toPx()
-                            scaleX = if (on) 1.08f else 0.95f
+                            translationY = (6f - 8f * lift).dp.toPx()
+                            scaleX = 0.95f + 0.13f * lift
                             scaleY = scaleX
                         }
-                        .then(if (on) Modifier else Modifier.blur(1.dp).alpha(0.65f)),
+                        .blur((1f - lift).dp)
+                        .alpha(0.65f + 0.35f * lift),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Ico(icon, if (on) cs.primary else cs.onSurface, 22.dp)
-                    Box(Modifier.alpha(if (on) 1f else 0f)) {
+                    Box(Modifier.alpha(lift)) {
                         Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
